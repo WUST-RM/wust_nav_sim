@@ -1,0 +1,316 @@
+// ===========================================================================
+// 完整 Livox Mid-360 仿真器（GPU 稠密球面深度图 -> 真机同构非重复花瓣点云 + 200 Hz IMU）
+//
+// 官方 Livox Mid-360 关键指标对齐：
+//   - FOV：水平 360° × 垂直 59°（-7° ~ +52°）
+//   - 点频：200,000 pts/s（10 Hz 下每帧 20,000 点，单回波）
+//   - 扫描方式：非重复花瓣式扫描（non_repetitive），随时间连续填满 3D 碗状视场，无机械线束死区
+//   - 测距范围：0.1 m（近距盲区）~ 40.0 m（10% 反射率）
+//   - 精度（1σ）：测距 <= 2 cm @ 10 m（0.1~0.2 m 近距区 <= 3 cm），角度 < 0.15°
+//   - 输出格式：与 mid360_driver 完全一致
+//       /livox/lidar (frame=livox_frame, height=1, x/y/z/intensity[f32]/timestamp[f64], point_step=24)
+//       /livox/imu   (frame=imu_frame, 200 Hz, 加速度单位 g)
+//
+// 说明：
+//   gpu_lidar 一帧为瞬时快照（无运动畸变），因此默认 point_time_spread=0.0 让 LIO 去畸变保持一致；
+//   如需测试逐点时间处理可设 point_time_spread=0.1。
+//   scan_mode 支持 "non_repetitive"（默认，真机花瓣扫描）与 "uniform"（透传稠密 3D 网格）。
+// ===========================================================================
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
+
+class SimLivox : public rclcpp::Node
+{
+public:
+  SimLivox() : Node("sim_livox"), rng_(42)
+  {
+    const auto in_cloud = declare_parameter<std::string>("input_lidar_topic", "/lidar/points");
+    const auto in_imu = declare_parameter<std::string>("input_imu_topic", "/imu/mid360");
+    const auto out_cloud = declare_parameter<std::string>("lidar_topic", "/livox/lidar");
+    const auto out_imu = declare_parameter<std::string>("imu_topic", "/livox/imu");
+    lidar_frame_ = declare_parameter<std::string>("lidar_frame", "livox_frame");
+    imu_frame_ = declare_parameter<std::string>("imu_frame", "imu_frame");
+
+    scan_mode_ = declare_parameter<std::string>("scan_mode", "non_repetitive");
+    point_rate_ = declare_parameter<int>("point_rate", 200000);
+    frame_rate_ = declare_parameter<double>("frame_rate", 10.0);
+    fov_v_min_rad_ = declare_parameter<double>("fov_v_min_deg", -7.0) * M_PI / 180.0;
+    fov_v_max_rad_ = declare_parameter<double>("fov_v_max_deg", 52.0) * M_PI / 180.0;
+    min_range_ = declare_parameter<double>("min_range", 0.1);
+    max_range_ = declare_parameter<double>("max_range", 40.0);
+    range_noise_std_ = declare_parameter<double>("range_noise_std", 0.02);
+    near_range_noise_std_ = declare_parameter<double>("near_range_noise_std", 0.03);
+    angle_noise_rad_ = declare_parameter<double>("angle_noise_deg", 0.10) * M_PI / 180.0;
+    grid_h_ = std::max(64, static_cast<int>(declare_parameter<int>("grid_h", 720)));
+    grid_v_ = std::max(16, static_cast<int>(declare_parameter<int>("grid_v", 96)));
+    scan_period_ = declare_parameter<double>("point_time_spread", 0.0);
+    acc_scale_ = declare_parameter<double>("acc_scale", 9.81);
+
+    range_grid_.assign(static_cast<size_t>(grid_h_) * grid_v_, std::numeric_limits<float>::quiet_NaN());
+
+    cloud_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>(out_cloud, rclcpp::SensorDataQoS());
+    imu_pub_ = create_publisher<sensor_msgs::msg::Imu>(out_imu, rclcpp::SensorDataQoS());
+    cloud_sub_ = create_subscription<sensor_msgs::msg::PointCloud2>(
+      in_cloud, rclcpp::SensorDataQoS(),
+      [this](sensor_msgs::msg::PointCloud2::ConstSharedPtr m) { onCloud(*m); });
+    imu_sub_ = create_subscription<sensor_msgs::msg::Imu>(
+      in_imu, rclcpp::SensorDataQoS(),
+      [this](sensor_msgs::msg::Imu::ConstSharedPtr m) { onImu(*m); });
+
+    RCLCPP_INFO(
+      get_logger(),
+      "Mid-360 仿真启动: %s -> %s [%s], mode=%s, %d pts/s @ %.1f Hz, FOV=360°×[%.1f°, %.1f°], "
+      "noise=(%.3fm, %.2f°), IMU %s -> %s [%s]",
+      in_cloud.c_str(), out_cloud.c_str(), lidar_frame_.c_str(), scan_mode_.c_str(),
+      point_rate_, frame_rate_, fov_v_min_rad_ * 180.0 / M_PI, fov_v_max_rad_ * 180.0 / M_PI,
+      range_noise_std_, angle_noise_rad_ * 180.0 / M_PI,
+      in_imu.c_str(), out_imu.c_str(), imu_frame_.c_str());
+  }
+
+private:
+  static int offsetOf(const sensor_msgs::msg::PointCloud2 & m, const char * name)
+  {
+    for (const auto & f : m.fields) {
+      if (f.name == name && f.datatype == sensor_msgs::msg::PointField::FLOAT32) {
+        return static_cast<int>(f.offset);
+      }
+    }
+    return -1;
+  }
+
+  static float computeIntensity(double range, float raw_inten)
+  {
+    if (raw_inten > 1e-3f) return raw_inten;
+    // 物理距离衰减反射强度（10 ~ 255，便于 RViz 按 Intensity 观察立体结构）
+    const double val = 255.0 / (1.0 + 0.08 * range * range);
+    return static_cast<float>(std::clamp(val, 10.0, 255.0));
+  }
+
+  sensor_msgs::msg::PointCloud2 makeCloudHeader(const builtin_interfaces::msg::Time & stamp, size_t max_pts) const
+  {
+    sensor_msgs::msg::PointCloud2 out;
+    out.header.stamp = stamp;
+    out.header.frame_id = lidar_frame_;
+    out.height = 1;
+    out.is_bigendian = false;
+    out.is_dense = true;
+    out.point_step = 24;
+    const char * names[] = {"x", "y", "z", "intensity", "timestamp"};
+    out.fields.reserve(5);
+    for (int k = 0; k < 5; ++k) {
+      sensor_msgs::msg::PointField f;
+      f.name = names[k];
+      f.offset = 4 * k;
+      f.datatype = k < 4 ? sensor_msgs::msg::PointField::FLOAT32 : sensor_msgs::msg::PointField::FLOAT64;
+      f.count = 1;
+      out.fields.push_back(f);
+    }
+    out.data.resize(max_pts * out.point_step);
+    return out;
+  }
+
+  void onCloud(const sensor_msgs::msg::PointCloud2 & in)
+  {
+    const int ox = offsetOf(in, "x"), oy = offsetOf(in, "y"), oz = offsetOf(in, "z");
+    const int oi = offsetOf(in, "intensity");
+    if (ox < 0 || oy < 0 || oz < 0) {
+      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 5000, "输入点云没有 float32 的 x/y/z 字段");
+      return;
+    }
+    const double t0 = rclcpp::Time(in.header.stamp).seconds();
+    const size_t n = static_cast<size_t>(in.width) * in.height;
+    const double min_r2 = min_range_ * min_range_;
+    const double max_r2 = max_range_ * max_range_;
+
+    if (scan_mode_ == "uniform") {
+      auto out = makeCloudHeader(in.header.stamp, n);
+      size_t kept = 0;
+      for (size_t i = 0; i < n; ++i) {
+        const uint8_t * p = in.data.data() + i * in.point_step;
+        float x, y, z, inten = 0.f;
+        std::memcpy(&x, p + ox, 4);
+        std::memcpy(&y, p + oy, 4);
+        std::memcpy(&z, p + oz, 4);
+        if (oi >= 0) std::memcpy(&inten, p + oi, 4);
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+        const double r2 = static_cast<double>(x) * x + static_cast<double>(y) * y + static_cast<double>(z) * z;
+        if (r2 < min_r2 || r2 > max_r2) continue;
+        const double r = std::sqrt(r2);
+        double az = std::atan2(y, x);
+        if (az < 0.0) az += 2.0 * M_PI;
+        const float intensity = computeIntensity(r, inten);
+        const double ts = t0 + scan_period_ * az / (2.0 * M_PI);
+        uint8_t * q = out.data.data() + kept * out.point_step;
+        std::memcpy(q + 0, &x, 4);
+        std::memcpy(q + 4, &y, 4);
+        std::memcpy(q + 8, &z, 4);
+        std::memcpy(q + 12, &intensity, 4);
+        std::memcpy(q + 16, &ts, 8);
+        ++kept;
+      }
+      out.width = static_cast<uint32_t>(kept);
+      out.row_step = out.width * out.point_step;
+      out.data.resize(out.row_step);
+      cloud_pub_->publish(out);
+      return;
+    }
+
+    // =========================================================================
+    // 模式 1（默认）：真实 Livox Mid-360 非重复花瓣扫描（两阶段球面深度查表）
+    //   Stage 1: 将 GPU 稠密 3D 点云投影写入 (grid_v × grid_h) 球面深度表
+    //   Stage 2: 按双棱镜非重复花瓣方程推进相位，采样 20,000 点/帧 + 真实噪声
+    // =========================================================================
+    std::fill(range_grid_.begin(), range_grid_.end(), std::numeric_limits<float>::quiet_NaN());
+    const double inv_two_pi = 1.0 / (2.0 * M_PI);
+    const double fov_v_span = std::max(1e-6, fov_v_max_rad_ - fov_v_min_rad_);
+    const double inv_fov_v = 1.0 / fov_v_span;
+
+    for (size_t i = 0; i < n; ++i) {
+      const uint8_t * p = in.data.data() + i * in.point_step;
+      float x, y, z;
+      std::memcpy(&x, p + ox, 4);
+      std::memcpy(&y, p + oy, 4);
+      std::memcpy(&z, p + oz, 4);
+      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
+      const double xy2 = static_cast<double>(x) * x + static_cast<double>(y) * y;
+      const double r2 = xy2 + static_cast<double>(z) * z;
+      if (r2 < min_r2 || r2 > max_r2) continue;
+
+      const double r = std::sqrt(r2);
+      double az = std::atan2(static_cast<double>(y), static_cast<double>(x));
+      if (az < 0.0) az += 2.0 * M_PI;
+      const double el = std::atan2(static_cast<double>(z), std::sqrt(xy2));
+
+      int hi = static_cast<int>(std::floor(az * inv_two_pi * grid_h_));
+      if (hi >= grid_h_) hi = grid_h_ - 1;
+      if (hi < 0) hi = 0;
+      const int vi = static_cast<int>(std::floor((el - fov_v_min_rad_) * inv_fov_v * grid_v_));
+      if (vi < 0 || vi >= grid_v_) continue;
+
+      float & cell = range_grid_[static_cast<size_t>(vi) * grid_h_ + hi];
+      if (!std::isfinite(cell) || static_cast<float>(r) < cell) {
+        cell = static_cast<float>(r);
+      }
+    }
+
+    const size_t rays_per_frame = static_cast<size_t>(
+      std::max(1000.0, std::round(static_cast<double>(point_rate_) / std::max(1.0, frame_rate_))));
+    const double frame_dt = 1.0 / std::max(1.0, frame_rate_);
+    const double frame_start_t = static_cast<double>(frame_index_++) * frame_dt;
+
+    // 4 通道双棱镜无理频率比非重复花瓣扫描参数：
+    //   - f_az = 27.3 Hz（与 10 Hz 帧率互质，每帧花瓣相位连续进动，永不重复）
+    //   - f_el = f_az * 0.61803398875（黄金分割比，0.1s 呈经典花瓣，0.5s 近似均匀覆盖全 360°×59° 碗状空间）
+    //   - f_beat = 3.71 Hz（慢棱镜拍频扰动，彻底消除固定盲带）
+    constexpr double kTwoPi = 2.0 * M_PI;
+    constexpr double kF_az = 27.3;
+    constexpr double kF_el = 27.3 * 0.6180339887498949;
+    constexpr double kF_beat = 3.71;
+
+    auto out = makeCloudHeader(in.header.stamp, rays_per_frame);
+    size_t kept = 0;
+
+    for (size_t i = 0; i < rays_per_frame; ++i) {
+      const double frac = static_cast<double>(i) / static_cast<double>(rays_per_frame);
+      const double t_scan = frame_start_t + frac * frame_dt;
+      const int ch = static_cast<int>(i & 3U);
+      const double ch_phase = (0.5 * M_PI) * static_cast<double>(ch);
+
+      double az = std::fmod(
+        kTwoPi * kF_az * t_scan + ch_phase + 0.35 * std::sin(kTwoPi * kF_beat * t_scan),
+        kTwoPi);
+      if (az < 0.0) az += kTwoPi;
+
+      // 仰角在 [-7°, +52°] 内以平滑三角波/花瓣包络连续扫过，4 个通道错相覆盖
+      const double el_wave = 0.5 + 0.5 * std::sin(
+        kTwoPi * kF_el * t_scan + ch_phase + 0.25 * std::cos(kTwoPi * kF_beat * t_scan));
+      const double el = fov_v_min_rad_ + el_wave * fov_v_span;
+
+      // 查球面深度表（支持邻格 1 像素容错，防止稀疏边界漏采）
+      const int hi = std::clamp(static_cast<int>(std::floor(az * inv_two_pi * grid_h_)), 0, grid_h_ - 1);
+      const int vi = std::clamp(static_cast<int>(std::floor((el - fov_v_min_rad_) * inv_fov_v * grid_v_)), 0, grid_v_ - 1);
+
+      float r_val = range_grid_[static_cast<size_t>(vi) * grid_h_ + hi];
+      if (!std::isfinite(r_val)) {
+        // 尝试水平相邻 1 格（0.5°）避免零星像素缝隙
+        const int hi_next = (hi + 1) % grid_h_;
+        r_val = range_grid_[static_cast<size_t>(vi) * grid_h_ + hi_next];
+      }
+      if (!std::isfinite(r_val)) continue;
+
+      // 真实 Mid-360 测距与角度高斯噪声（1σ：0.2m~40m 约 2cm，0.1~0.2m 近距盲区边缘 3cm，角度 0.10°）
+      const double r_sigma = (r_val < 0.2f) ? near_range_noise_std_ : range_noise_std_;
+      const double r_noisy = static_cast<double>(r_val) + normal_dist_(rng_) * r_sigma;
+      if (r_noisy < min_range_ || r_noisy > max_range_) continue;
+
+      const double az_noisy = az + normal_dist_(rng_) * angle_noise_rad_;
+      const double el_noisy = el + normal_dist_(rng_) * angle_noise_rad_;
+      const double cos_el = std::cos(el_noisy);
+      const float x = static_cast<float>(r_noisy * cos_el * std::cos(az_noisy));
+      const float y = static_cast<float>(r_noisy * cos_el * std::sin(az_noisy));
+      const float z = static_cast<float>(r_noisy * std::sin(el_noisy));
+      const float intensity = computeIntensity(r_noisy, 0.0f);
+      const double ts = t0 + scan_period_ * frac;
+
+      uint8_t * q = out.data.data() + kept * out.point_step;
+      std::memcpy(q + 0, &x, 4);
+      std::memcpy(q + 4, &y, 4);
+      std::memcpy(q + 8, &z, 4);
+      std::memcpy(q + 12, &intensity, 4);
+      std::memcpy(q + 16, &ts, 8);
+      ++kept;
+    }
+
+    out.width = static_cast<uint32_t>(kept);
+    out.row_step = out.width * out.point_step;
+    out.data.resize(out.row_step);
+    cloud_pub_->publish(out);
+  }
+
+  void onImu(const sensor_msgs::msg::Imu & in)
+  {
+    sensor_msgs::msg::Imu out = in;
+    out.header.frame_id = imu_frame_;
+    out.linear_acceleration.x /= acc_scale_;
+    out.linear_acceleration.y /= acc_scale_;
+    out.linear_acceleration.z /= acc_scale_;
+    imu_pub_->publish(out);
+  }
+
+  std::string lidar_frame_, imu_frame_, scan_mode_;
+  int point_rate_{200000};
+  double frame_rate_{10.0};
+  double fov_v_min_rad_{-7.0 * M_PI / 180.0};
+  double fov_v_max_rad_{52.0 * M_PI / 180.0};
+  double min_range_{0.1}, max_range_{40.0};
+  double range_noise_std_{0.02}, near_range_noise_std_{0.03}, angle_noise_rad_{0.10 * M_PI / 180.0};
+  int grid_h_{720}, grid_v_{96};
+  double scan_period_{0.0}, acc_scale_{9.81};
+  uint64_t frame_index_{0};
+  std::vector<float> range_grid_;
+  std::mt19937 rng_;
+  std::normal_distribution<double> normal_dist_{0.0, 1.0};
+
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_pub_;
+  rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
+  rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_sub_;
+  rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub_;
+};
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  rclcpp::spin(std::make_shared<SimLivox>());
+  rclcpp::shutdown();
+  return 0;
+}

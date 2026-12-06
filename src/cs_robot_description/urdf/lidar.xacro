@@ -1,0 +1,92 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Mid360 LiDAR Link -->
+  <link name="mid360">
+    <inertial>
+      <origin xyz="0 0 0.02" rpy="0 0 0"/>
+      <mass value="0.005"/>
+      <inertia ixx="0.0000021667" ixy="0.0" ixz="0.0" iyy="0.0000021667" iyz="0.0" izz="0.000004"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 3.14159265359"/>
+      <geometry>
+        <mesh filename="package://cs_robot_description/models/mid360/meshes/mid360.dae"/>
+      </geometry>
+    </visual>
+    <!-- 不加碰撞体：雷达装在 0.25 m 高，原来的小圆柱碰撞体离地约 0.248 m，比隧道顶梁底面（0.25 m）只低 2 mm，
+         缩头过隧道时会蹭到顶梁把车扭歪卡住。雷达本身不需要碰撞 -->
+  </link>
+
+  <!-- Mid360 LiDAR Joint：固定在大 yaw（gimbal_yaw_link -> 0_Link），不随底盘小陀螺旋转。
+       坐标相对 gimbal_yaw_link（原点在 base_link 的 [0.00016203, 0.0017341, 0.049]，0_joint=0 时姿态与 base_link 一致），
+       使 0_joint=0 时物理位置仍位于 base_link 系的 (0.222, -0.222, 0.25)。
+       改动时同步更新下面的 mid360_in_0link_*（供 gazebo_plugins.xacro 的 KinematicImu 使用）。 -->
+  <xacro:property name="mid360_xyz" value="0.221838 -0.223734 0.201"/>
+  <xacro:property name="mid360_rpy" value="0.67 0 0.78"/>
+  <!-- 同一位姿换算到 0_Link 坐标系（Rz(-gimbal_yaw_zero) * mid360），供 SDF 中挂载在 0_Link 上的 KinematicImu 使用 -->
+  <xacro:property name="mid360_in_0link_xyz" value="-0.294911 0.110891 0.201"/>
+  <xacro:property name="mid360_in_0link_rpy" value="0.67 0 -1.9316"/>
+  <joint name="mid360_joint" type="fixed">
+    <parent link="gimbal_yaw_link"/>
+    <child link="mid360"/>
+    <origin xyz="${mid360_xyz}" rpy="${mid360_rpy}"/>
+  </joint>
+
+  <!-- 和真机驱动 mid360_driver 一致的坐标系名：点云 livox_frame，IMU imu_frame。
+       livox_frame 在 mid360 上方 0.03（= 下面 gpu_lidar 的 pose），sim_livox 节点把点云转成这个 frame -->
+  <link name="livox_frame"/>
+  <joint name="livox_frame_joint" type="fixed">
+    <parent link="mid360"/>
+    <child link="livox_frame"/>
+    <origin xyz="0 0 0.03" rpy="0 0 0"/>
+  </joint>
+  <link name="imu_frame"/>
+  <joint name="imu_frame_joint" type="fixed">
+    <parent link="mid360"/>
+    <child link="imu_frame"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Mid360 LiDAR — Ignition gpu_lidar 稠密球面深度底层 (360° × [-7°, +52°])
+       Ignition Fortress 内置 visualize 仅渲染最底层 1 条水平线（单平面视觉假象），故关闭；
+       完整 3D 非重复花瓣点云由 sim_livox 采样后发布到 /livox/lidar，在 RViz2 中立体查看。 -->
+  <gazebo reference="mid360">
+    <sensor name="mid360_lidar" type="gpu_lidar">
+      <pose>0 0 0.03 0 0 0</pose>
+      <always_on>true</always_on>
+      <visualize>false</visualize>
+      <update_rate>10</update_rate>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>720</samples>
+            <resolution>1.0</resolution>
+            <min_angle>0</min_angle>
+            <max_angle>6.28318530718</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>96</samples>
+            <resolution>1.0</resolution>
+            <min_angle>-0.12217304764</min_angle>
+            <max_angle>0.90757121104</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.1</min>
+          <max>40.0</max>
+          <resolution>0.01</resolution>
+        </range>
+      </lidar>
+      <topic>/lidar</topic>
+    </sensor>
+
+    <!-- Mid360 IMU — Ignition imu sensor -->
+    <sensor name="mid360_imu" type="imu">
+      <always_on>true</always_on>
+      <update_rate>200</update_rate>
+      <topic>/imu/mid360</topic>
+    </sensor>
+  </gazebo>
+
+</robot>

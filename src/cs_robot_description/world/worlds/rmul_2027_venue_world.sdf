@@ -1,0 +1,98 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version='1.7'>
+  <world name='default'>
+    <plugin filename="libignition-gazebo-physics-system.so" name="ignition::gazebo::systems::Physics">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-scene-broadcaster-system.so" name="ignition::gazebo::systems::SceneBroadcaster">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-user-commands-system.so" name="ignition::gazebo::systems::UserCommands">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-sensors-system.so" name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <plugin filename="libignition-gazebo-imu-system.so" name="ignition::gazebo::systems::Imu">
+    </plugin>
+
+    <light type='directional' name='direct_light'>
+      <visualize>false</visualize>
+      <cast_shadows>true</cast_shadows>
+      <pose>6.3 6.3 15 0 0 0</pose>
+      <diffuse>1.0 1.0 1.0 1</diffuse>
+      <specular>0.5 0.5 0.5 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>0 0 -1</direction>
+    </light>
+
+    <!-- 场地网格下面加一块地面，防止掉出场地后一直下落 -->
+    <model name="ground_plane">
+      <static>true</static>
+      <pose>0 0 -0.1 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry></collision>
+        <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- 场馆：场地外 2 m 一圈 3 m 高的墙 + 几根柱子。2027 场地网格最高只有 0.5 m，
+         雷达能用的几乎只有地面，LIO 平移方向约束不够；真实场馆有围栏、墙、看台 -->
+    <model name="venue">
+      <static>true</static>
+      <link name="n"><pose>6.3 10.6 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>16.6 0.2 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>16.6 0.2 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="s"><pose>6.3 -2.0 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>16.6 0.2 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>16.6 0.2 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="e"><pose>14.600000000000001 4.3 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 12.6 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 12.6 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="w"><pose>-2.000000000000001 4.3 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 12.6 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 12.6 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col0"><pose>-1 -1 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col1"><pose>13.6 -1 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col2"><pose>-1 9.6 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col3"><pose>13.6 9.6 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col4"><pose>6.3 -1.2 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+      <link name="col5"><pose>6.3 9.8 1.5 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.4 0.4 3.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.4 0.4 3.0</size></box></geometry><material><ambient>0.5 0.5 0.55 1</ambient><diffuse>0.5 0.5 0.55 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://rmul_2027</uri>
+      <name>rmul_2027</name>
+      <pose>0 0 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>

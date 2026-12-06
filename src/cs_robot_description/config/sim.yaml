@@ -1,0 +1,11 @@
+# World selection: empty_world / rmul_2024_world / rmul_2025_world / rmuc_2024_world / rmuc_2025_world / rmul_2027_world / rmul_2027_venue_world / rmuc_2027_world
+world: rmuc_2027_world
+
+robot:
+  name: rm92   # 也是 Ignition 模型名；不能含 '.'，否则 cmd_vel 话题无法桥接到 ROS
+  # rmuc_2027_world 出生点：红方基地前方开阔平地（地面 z≈0.21 m，面朝 +X 场地中央）
+  # 切回 rmul_2027_world 时请改回: x_pose: "5.2", y_pose: "6.5", z_pose: "0.3", yaw: "0.0"
+  x_pose: "4.5"
+  y_pose: "8.0"
+  z_pose: "0.45"
+  yaw: "0.0"

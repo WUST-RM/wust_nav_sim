@@ -1,0 +1,73 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Enabled: true
+      Name: Grid
+      Plane Cell Count: 20
+      Cell Size: 1
+      Color: 120; 120; 120
+      Alpha: 0.4
+      Value: true
+    - Class: rviz_default_plugins/RobotModel
+      Enabled: true
+      Name: RM_9.2 RobotModel
+      Description Source: Topic
+      Description Topic:
+        Value: /rm92/robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+        Depth: 1
+      Visual Enabled: true
+      Collision Enabled: false
+      Alpha: 1
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Enabled: true
+      Name: Mid-360 3D PointCloud (/livox/lidar)
+      Topic:
+        Value: /livox/lidar
+        Durability Policy: Volatile
+        Reliability Policy: Best Effort
+        Depth: 5
+      Style: Flat Squares
+      Size (m): 0.03
+      Color Transformer: AxisColor
+      Axis: Z
+      Autocompute Value Bounds:
+        Max Value: 3.5
+        Min Value: 0.0
+        Value: false
+      Decay Time: 0.3
+      Alpha: 1
+      Use Fixed Frame: true
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 38; 38; 42
+    Fixed Frame: gimbal_yaw_link
+    Frame Rate: 60
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 12.0
+      Focal Point:
+        X: 0.0
+        Y: 0.0
+        Z: 0.5
+      Name: Current View
+      Pitch: 0.65
+      Yaw: 0.8
+Window Geometry:
+  Height: 950
+  Width: 1400

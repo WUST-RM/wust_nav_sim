@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- gz_ros2_control plugin (Ignition Gazebo) -->
+  <gazebo>
+    <plugin filename="libgz_ros2_control-system.so"
+            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find cs_robot_description)/config/controller.yaml</parameters>
+      <!-- 指定从 /rm92 namespace 下的 robot_state_publisher 读取 robot_description，
+           避免与同机其他项目的 robot_state_publisher 冲突 -->
+      <robot_param_node>/rm92/robot_state_publisher</robot_param_node>
+    </plugin>
+  </gazebo>
+
+  <!-- Ground Truth Odometry via ros_gz_bridge (publish /odom/ground_truth) -->
+  <gazebo>
+    <plugin filename="libignition-gazebo-odometry-publisher-system.so"
+            name="ignition::gazebo::systems::OdometryPublisher">
+      <odom_frame>world</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <odom_topic>odom/ground_truth</odom_topic>
+    </plugin>
+  </gazebo>
+
+  <!-- 全向底盘：cs_gz_plugins/ChassisDrive，订阅 Ignition 话题 <model_name>/cmd_vel（车体系 vx vy wz），
+       直接设置车体速度（平面内取指令，法向和翻滚交给物理），发布 <model_name>/odometry。
+       下面的参数默认全是 0 = 理想跟踪；实车标定后填真实值。 -->
+  <xacro:property name="chassis_max_linear_vel"  value="0.0"/>  <!-- m/s，0 = 不限 -->
+  <xacro:property name="chassis_max_angular_vel" value="0.0"/>  <!-- rad/s -->
+  <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，0 = 不限。不限时速度一步跳变，IMU 会出现上百 g 的尖峰，LIO 直接发散 -->
+  <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2，0 = 不限 -->
+  <xacro:property name="chassis_time_constant"   value="0.0"/>  <!-- s，一阶响应 -->
+  <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车，0 = 一直保持 -->
+  <xacro:property name="chassis_max_tilt"        value="0.5"/>  <!-- rad，倾斜超过它就自动摆正（防侧翻） -->
+  <gazebo>
+    <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
+      <chassis_link>base_link</chassis_link>
+      <max_linear_vel>${chassis_max_linear_vel}</max_linear_vel>
+      <max_angular_vel>${chassis_max_angular_vel}</max_angular_vel>
+      <max_linear_acc>${chassis_max_linear_acc}</max_linear_acc>
+      <max_angular_acc>${chassis_max_angular_acc}</max_angular_acc>
+      <time_constant>${chassis_time_constant}</time_constant>
+      <cmd_timeout>${chassis_cmd_timeout}</cmd_timeout>
+      <keep_upright>true</keep_upright>
+      <max_tilt>${chassis_max_tilt}</max_tilt>
+      <odom_publish_frequency>50</odom_publish_frequency>
+    </plugin>
+  </gazebo>
+  <!-- Mid-360 IMU：按刚体运动学算（cs_gz_plugins/KinematicImu），发布 <model>/kinematic_imu。
+       Gazebo 自带 imu 传感器在 ChassisDrive 直接设速度时，加速度和车的实际运动对不上，LIO 会跑飞。
+       雷达已固定在大 yaw（gimbal_yaw_link，URDF->SDF 合并进 0_Link），IMU 必须同挂 0_Link 以与点云刚体同步。 -->
+  <gazebo>
+    <plugin filename="KinematicImu" name="cs_gz_plugins::KinematicImu">
+      <link>0_Link</link>
+      <imu_pose>${mid360_in_0link_xyz} ${mid360_in_0link_rpy}</imu_pose>
+      <frame_id>imu_frame</frame_id>
+      <update_rate>200</update_rate>
+    </plugin>
+  </gazebo>
+</robot>

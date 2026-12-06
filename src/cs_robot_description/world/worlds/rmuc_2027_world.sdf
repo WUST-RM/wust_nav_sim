@@ -1,0 +1,125 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version='1.7'>
+  <world name='default'>
+    <plugin filename="libignition-gazebo-physics-system.so" name="ignition::gazebo::systems::Physics">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-scene-broadcaster-system.so" name="ignition::gazebo::systems::SceneBroadcaster">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-user-commands-system.so" name="ignition::gazebo::systems::UserCommands">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-sensors-system.so" name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <plugin filename="libignition-gazebo-imu-system.so" name="ignition::gazebo::systems::Imu">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-contact-system.so" name="ignition::gazebo::systems::Contact">
+    </plugin>
+
+    <light type='directional' name='direct_light'>
+      <visualize>false</visualize>
+      <cast_shadows>true</cast_shadows>
+      <pose>14.0 8.0 20 0 0 0</pose>
+      <diffuse>1.0 1.0 1.0 1</diffuse>
+      <specular>0.5 0.5 0.5 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>0 0 -1</direction>
+    </light>
+
+    <!-- 兜底平面放在场地底板下方（z=-0.10m），不与 RMUC 2027 起伏地形冲突，防止掉出场外 -->
+    <model name="ground_plane">
+      <static>true</static>
+      <pose>14.0 8.0 -0.10 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>120 120</size></plane></geometry></collision>
+        <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>120 120</size></plane></geometry>
+          <material><ambient>0.28 0.28 0.30 1</ambient><diffuse>0.28 0.28 0.30 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- 场馆外围围墙与立柱（围绕 28×16 m 场地外侧 1.5 m 一圈，高 4.0 m），提供稳定 360° 立体回波与 LIO 约束 -->
+    <model name="arena_enclosure">
+      <static>true</static>
+      <!-- 北墙 (y = 17.5) -->
+      <link name="wall_north">
+        <pose>14.0 17.5 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>31.2 0.2 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>31.2 0.2 4.0</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 南墙 (y = -1.5) -->
+      <link name="wall_south">
+        <pose>14.0 -1.5 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>31.2 0.2 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>31.2 0.2 4.0</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 东墙 (x = 29.5) -->
+      <link name="wall_east">
+        <pose>29.5 8.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 19.2 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 19.2 4.0</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 西墙 (x = -1.5) -->
+      <link name="wall_west">
+        <pose>-1.5 8.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 19.2 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 19.2 4.0</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 四角及南北中点立柱 -->
+      <link name="pillar_sw">
+        <pose>-1.0 -1.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_se">
+        <pose>29.0 -1.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_nw">
+        <pose>-1.0 17.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_ne">
+        <pose>29.0 17.0 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_s_mid">
+        <pose>14.0 -1.1 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_n_mid">
+        <pose>14.0 17.1 2.0 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.5 0.5 4.0</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.5 0.5 4.0</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://rmuc_2027</uri>
+      <name>rmuc_2027</name>
+      <pose>0 0 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>

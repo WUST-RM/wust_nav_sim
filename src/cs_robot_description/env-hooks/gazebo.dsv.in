@@ -1,0 +1,7 @@
+prepend-non-duplicate;IGN_GAZEBO_SYSTEM_PLUGIN_PATH;lib
+prepend-non-duplicate;IGN_GAZEBO_RESOURCE_PATH;share/cs_robot_description/world/models
+prepend-non-duplicate;IGN_GAZEBO_RESOURCE_PATH;share/cs_robot_description/models
+prepend-non-duplicate;IGN_GAZEBO_RESOURCE_PATH;share
+prepend-non-duplicate;GZ_SIM_RESOURCE_PATH;share/cs_robot_description/world/models
+prepend-non-duplicate;GZ_SIM_RESOURCE_PATH;share/cs_robot_description/models
+prepend-non-duplicate;GZ_SIM_RESOURCE_PATH;share

@@ -1,0 +1,128 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version='1.7'>
+  <world name='default'>
+    <plugin filename="libignition-gazebo-physics-system.so" name="ignition::gazebo::systems::Physics">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-scene-broadcaster-system.so" name="ignition::gazebo::systems::SceneBroadcaster">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-user-commands-system.so" name="ignition::gazebo::systems::UserCommands">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-sensors-system.so" name="ignition::gazebo::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <plugin filename="libignition-gazebo-imu-system.so" name="ignition::gazebo::systems::Imu">
+    </plugin>
+
+    <plugin filename="libignition-gazebo-contact-system.so" name="ignition::gazebo::systems::Contact">
+    </plugin>
+
+    <light type='directional' name='direct_light'>
+      <visualize>false</visualize>
+      <cast_shadows>true</cast_shadows>
+      <pose>6.3 6.3 15 0 0 0</pose>
+      <diffuse>1.0 1.0 1.0 1</diffuse>
+      <specular>0.5 0.5 0.5 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>0 0 -1</direction>
+    </light>
+
+    <!-- 地面平面放在网格地面上方 0.5 mm：碰撞网格去掉地面图案后留下的洞由它兜住，轮子也不会碰到网格地面三角形的接缝。
+         防止掉出场地后一直下落 -->
+    <model name="ground_plane">
+      <static>true</static>
+      <pose>0 0 0.0005 0 0 0</pose>
+      <link name="link">
+        <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry></collision>
+        <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+          <material><ambient>0.3 0.3 0.3 1</ambient><diffuse>0.3 0.3 0.3 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <!-- 场馆外围围墙与立柱（围绕 12.6×8.6 m 场地外侧 1.5 m 一圈，高 3.5 m）：
+         模拟真实赛场围挡、看台墙体与立柱，为 Mid-360 提供完整 360° 立体回波与 LIO 几何约束，
+         且完全位于可通行场地外侧，不影响既有导航地图与碰撞。 -->
+    <model name="arena_enclosure">
+      <static>true</static>
+      <!-- 北墙 (y = 10.1) -->
+      <link name="wall_north">
+        <pose>6.3 10.1 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>15.8 0.2 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>15.8 0.2 3.5</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 南墙 (y = -1.5) -->
+      <link name="wall_south">
+        <pose>6.3 -1.5 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>15.8 0.2 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>15.8 0.2 3.5</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 东墙 (x = 14.1) -->
+      <link name="wall_east">
+        <pose>14.1 4.3 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 11.8 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 11.8 3.5</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 西墙 (x = -1.5) -->
+      <link name="wall_west">
+        <pose>-1.5 4.3 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.2 11.8 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.2 11.8 3.5</size></box></geometry>
+          <material><ambient>0.42 0.45 0.50 1</ambient><diffuse>0.48 0.52 0.58 1</diffuse></material></visual>
+      </link>
+      <!-- 场馆四周立柱（增强点云立面特征） -->
+      <link name="pillar_sw">
+        <pose>-1.0 -1.0 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_se">
+        <pose>13.6 -1.0 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_nw">
+        <pose>-1.0 9.6 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_ne">
+        <pose>13.6 9.6 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_s_mid">
+        <pose>6.3 -1.1 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+      <link name="pillar_n_mid">
+        <pose>6.3 9.7 1.75 0 0 0</pose>
+        <collision name="c"><geometry><box><size>0.45 0.45 3.5</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.45 0.45 3.5</size></box></geometry>
+          <material><ambient>0.30 0.34 0.40 1</ambient><diffuse>0.35 0.39 0.46 1</diffuse></material></visual>
+      </link>
+    </model>
+
+    <include>
+      <uri>model://rmul_2027</uri>
+      <name>rmul_2027</name>
+      <pose>0 0 0 0 0 0</pose>
+    </include>
+  </world>
+</sdf>
