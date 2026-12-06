@@ -1,14 +1,6 @@
 // ===========================================================================
 // 模拟下位机 MCU 节点 (sim_mcu_node)
 //
-// 职责：
-//   1. 模拟比赛真实电控动力学：
-//      - 抬头态 (UP)：底盘按 chassis_spin_wz 常驻小陀螺，大 Yaw (0_joint) 反向抵消底盘并在世界系
-//        叠加巡扫角速度或上位机 wz，使规划基准大 Yaw 持续变化；上位机大 Yaw 系 (vx, vy) 实时投影到底盘系。
-//      - 缩头互锁状态机 (UP -> ALIGNING -> FOLDING -> DOWN -> UNFOLDING)：
-//        收到缩头请求 -> 立刻停小陀螺并刹停底盘 -> 将 big_yaw_error_to_chassis 拉到最近的 2*pi 零位
-//        -> 确认停稳且 |error|≈0 后才执行 1/2/3_joint 折叠 -> 折叠到位后才上行 little_yaw_state = 0 (DOWN)
-//        -> DOWN 态锁死大 Yaw 与底盘同步行进过洞 -> 收到抬头请求且展开到位后才恢复小陀螺。
 //   2. ROS2 话题上行（对齐 sentry/src/common/types/packet_sentry_receive.hpp，全 SI 单位）：
 //      - /mcu/big_yaw_state  (cs_sim_interfaces/msg/McuBigYawState)  <- 对应 0x04 SentryBigYawState
 //      - /mcu/gimbal_state   (cs_sim_interfaces/msg/McuGimbalState)  <- 对应 0x02 SentryReceiveData

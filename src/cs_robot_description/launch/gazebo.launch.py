@@ -106,16 +106,29 @@ def _build_actions(context):
         output='screen',
     )
 
-    # ign 的 ruby 外壳收到 SIGINT 后，服务端/界面子进程经常不退出（SIGTERM 也不理），
-    # 残留下来会和下次启动冲突。launch 退出时按世界文件路径找到它们：先 TERM，3 s 后还在就 KILL。
+    # ign 的 ruby 外壳收到 SIGINT 后，ign gazebo server / gui 子进程会改写 argv[0]（不再含 world_sdf）且经常不退出，
+    # 残留下来会和下次启动冲突。退出时先按 world_sdf 找到外壳 PID，再连同其全部子进程一起先 TERM、3 s 后 KILL。
     def _kill_gazebo(_ctx):
         pattern = 'gazebo ' + world_sdf
-        subprocess.run(['pkill', '-TERM', '-f', pattern], check=False)
-        for _ in range(30):
-            if subprocess.run(['pgrep', '-f', pattern], capture_output=True).returncode != 0:
-                return []
-            time.sleep(0.1)
-        subprocess.run(['pkill', '-KILL', '-f', pattern], check=False)
+        res = subprocess.run(['pgrep', '-f', pattern], capture_output=True, text=True, check=False)
+        parents = [p.strip() for p in res.stdout.splitlines() if p.strip().isdigit()]
+        targets = set(parents)
+        for pid in parents:
+            ch = subprocess.run(['pgrep', '-P', pid], capture_output=True, text=True, check=False)
+            for c in ch.stdout.splitlines():
+                if c.strip().isdigit():
+                    targets.add(c.strip())
+        if not targets:
+            return []
+        for sig in ('-TERM', '-KILL'):
+            for pid in list(targets):
+                subprocess.run(['kill', sig, pid], check=False)
+            if sig == '-TERM':
+                for _ in range(30):
+                    alive = [p for p in targets if os.path.exists(f'/proc/{p}')]
+                    if not alive:
+                        return []
+                    time.sleep(0.1)
         return []
 
     cleanup_on_shutdown = RegisterEventHandler(
