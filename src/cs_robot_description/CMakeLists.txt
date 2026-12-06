@@ -33,7 +33,7 @@ install(TARGETS ChassisDrive KinematicImu ProjectileShooter
 ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/env-hooks/gazebo.dsv.in")
 
 # 安装资源目录
-install(DIRECTORY config launch meshes textures urdf models world rviz
+install(DIRECTORY config launch meshes urdf models world rviz
   DESTINATION share/${PROJECT_NAME}
 )
 
