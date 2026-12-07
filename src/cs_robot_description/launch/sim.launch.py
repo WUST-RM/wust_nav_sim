@@ -165,9 +165,9 @@ def generate_launch_description():
             description='Ignition Transport 分区名（默认 wust_nav_sim，隔离同机其他 Gazebo 实例）',
         ),
         DeclareLaunchArgument(
-            'render_backend', default_value='nvidia',
+            'render_backend', default_value='auto',
             choices=['auto', 'nvidia', 'system'],
-            description='渲染后端：nvidia 优先独显硬解 | auto 自动检测 | system 继承环境',
+            description='渲染后端：auto（默认，优先 NVIDIA 独显，无独显自动回退系统 OpenGL）| nvidia 强制独显 | system 继承环境',
         ),
         OpaqueFunction(function=_build_actions),
     ])

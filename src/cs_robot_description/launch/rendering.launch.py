@@ -32,27 +32,31 @@ def configure_rendering(context):
     if backend not in ('auto', 'nvidia'):
         raise ValueError('render_backend must be auto, nvidia or system')
     environment = dict(context.environment)
-    if backend == 'auto':
-        if environment.get('LIBGL_ALWAYS_SOFTWARE', '').lower() in ('1', 'true'):
-            return [LogInfo(msg='保留显式 LIBGL_ALWAYS_SOFTWARE 设置；当前使用软件渲染。')]
-        current = probe_renderer(environment)
-        if current is None:
-            return [LogInfo(msg='无法探测 OpenGL（需要 DISPLAY 和 glxinfo），保持系统渲染环境。')]
-        if not any(name in current.lower() for name in ('llvmpipe', 'softpipe', 'software rasterizer', 'swrast')):
-            return [LogInfo(msg=f'OpenGL 渲染器：{current}')]
+    if backend == 'auto' and environment.get('LIBGL_ALWAYS_SOFTWARE', '').lower() in ('1', 'true'):
+        return [LogInfo(msg='保留显式 LIBGL_ALWAYS_SOFTWARE 设置；当前使用软件渲染。')]
+
+    # 优先尝试 NVIDIA PRIME 硬件渲染（双显卡笔记本也能默认切到独显）
     candidate = dict(environment, **NVIDIA_ENVIRONMENT)
-    renderer = probe_renderer(candidate)
-    if renderer is None or 'nvidia' not in renderer.lower():
-        if backend == 'nvidia':
-            raise RuntimeError('NVIDIA OpenGL 探测失败；请检查驱动、DISPLAY 和 glxinfo，或使用 render_backend:=system')
-        return [LogInfo(msg=f'警告：OpenGL 为 {current}，NVIDIA 切换不可用，界面可能很慢。')]
-    return [SetEnvironmentVariable(name, value) for name, value in NVIDIA_ENVIRONMENT.items()] + [
-        LogInfo(msg=f'启用 NVIDIA 硬件渲染：{renderer}')]
+    nv_renderer = probe_renderer(candidate)
+    if nv_renderer is not None and 'nvidia' in nv_renderer.lower():
+        return [SetEnvironmentVariable(name, value) for name, value in NVIDIA_ENVIRONMENT.items()] + [
+            LogInfo(msg=f'启用 NVIDIA 硬件渲染：{nv_renderer}')]
+
+    if backend == 'nvidia':
+        raise RuntimeError('NVIDIA OpenGL 探测失败；请检查驱动、DISPLAY 和 glxinfo，或使用 render_backend:=auto / system')
+
+    # 非 NVIDIA 环境自动回退到系统当前 OpenGL（Intel / AMD 核显、虚拟机或软件渲染），不中断启动
+    current = probe_renderer(environment)
+    if current is None:
+        return [LogInfo(msg='未检测到 NVIDIA 且无法探测 OpenGL（缺少 DISPLAY 或 glxinfo），保持系统默认渲染环境。')]
+    if any(name in current.lower() for name in ('llvmpipe', 'softpipe', 'software rasterizer', 'swrast')):
+        return [LogInfo(msg=f'警告：当前为软件渲染（{current}），仿真帧率可能较低；无独显可加 rviz:=false 减轻负载。')]
+    return [LogInfo(msg=f'启用系统硬件 OpenGL 渲染：{current}')]
 
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('render_backend', default_value='nvidia', choices=['auto', 'nvidia', 'system'],
-                              description='默认 NVIDIA 硬件渲染；auto 自动检测；system 原样继承环境'),
+        DeclareLaunchArgument('render_backend', default_value='auto', choices=['auto', 'nvidia', 'system'],
+                              description='默认 auto（优先 NVIDIA 独显，无独显自动回退系统 OpenGL）；nvidia 强制独显；system 原样继承环境'),
         OpaqueFunction(function=configure_rendering),
     ])

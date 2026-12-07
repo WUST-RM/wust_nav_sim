@@ -40,8 +40,10 @@ sudo apt install -y \
   ros-humble-xacro \
   ros-humble-robot-state-publisher \
   ros-humble-rviz2 \
-  python3-yaml xterm
+  python3-yaml xterm mesa-utils
 ```
+
+> `mesa-utils` 提供 `glxinfo`，用于启动时自动探测 OpenGL / NVIDIA 硬件渲染后端。
 
 ## 编译
 
@@ -77,14 +79,23 @@ ros2 launch cs_robot_description sim.launch.py chassis_spin_wz:=3.5 big_yaw_patr
 
 # 关闭模拟 MCU，切回简易关节控制器
 ros2 launch cs_robot_description sim.launch.py mcu_sim:=false
-
-# 无 NVIDIA 独显环境可切回自动检测或系统渲染
-ros2 launch cs_robot_description sim.launch.py render_backend:=auto
 ```
 
 > **内置赛场地图**（可通过 `world:=<name>` 切换）：`rmuc_2027_world`（默认）、`rmul_2027_world`、`rmul_2027_venue_world`、`rmuc_2025_world`、`rmul_2025_world`、`rmuc_2024_world`、`rmul_2024_world`、`empty_world`。
 
-### 2. 键盘遥控
+### 2. 渲染后端与多硬件环境适配（NVIDIA / AMD / Intel / 虚拟机）
+
+本项目默认使用 `render_backend:=auto`：**有 NVIDIA 独显（含双显卡笔记本）时会自动启用 PRIME 独显硬解，没有 NVIDIA 显卡时会自动回退到系统 OpenGL（Intel / AMD 核显或软渲染）直接打开，不会因为缺少 N 卡而报错退出**。也可按需手动指定后端：
+
+| 硬件 / 运行环境 | 推荐启动命令 | 说明 |
+| --- | --- | --- |
+| **通用默认（NVIDIA / AMD / Intel 均可直接打开）** | `ros2 launch cs_robot_description sim.launch.py` | 等价于 `render_backend:=auto`，优先自动启用 NVIDIA 独显，否则自动回退系统 OpenGL |
+| **强制 NVIDIA 独显模式** | `ros2 launch cs_robot_description sim.launch.py render_backend:=nvidia` | 仅当需要确保走 NVIDIA 硬解时使用（若探测失败会直接报错提醒） |
+| **原样继承系统环境 / 自定义环境变量** | `ros2 launch cs_robot_description sim.launch.py render_backend:=system` | 跳过 `glxinfo` 探测与环境变量注入，直接沿用当前终端配置 |
+| **虚拟机（VMware / VirtualBox）/ WSL2 / 纯 CPU 软渲染** | `LIBGL_ALWAYS_SOFTWARE=1 ros2 launch cs_robot_description sim.launch.py render_backend:=system` | 强制 Mesa 软件渲染；若遇 OGRE2/OpenGL 版本报错可叠加 `MESA_GL_VERSION_OVERRIDE=3.3`（帧率会低于独显，建议配合 `rviz:=false`） |
+| **无界面 / 纯服务端仿真** | `ros2 launch cs_robot_description sim.launch.py gui:=false rviz:=false render_backend:=system` | 关闭 Gazebo GUI 与 RViz2 降低开销（注：`gpu_lidar` 仍需可用 EGL/OpenGL 上下文，无显示器环境下可配合 `xvfb-run` 运行） |
+
+### 3. 键盘遥控
 
 另开终端运行（自动弹出独立按键窗口）：
 
@@ -127,6 +138,9 @@ ros2 topic pub --once /mcu/nav_cmd cs_sim_interfaces/msg/McuNavCmd "{vx: 0.0, vy
 
 ## 常见问题排查
 
+- **使用 `render_backend:=nvidia` 时报错 `NVIDIA OpenGL 探测失败` / 核显或虚拟机打开黑屏**：
+  - 本机是 **NVIDIA 显卡**：确认已安装 `mesa-utils`（`sudo apt install mesa-utils`）、NVIDIA 驱动正常且在图形桌面终端下运行（`echo $DISPLAY` 非空）；
+  - 本机是 **Intel / AMD 核显或虚拟机**：使用默认的 `render_backend:=auto` 即可直接打开；若虚拟机 / WSL2 出现黑屏或 OGRE2 报错，请改用 `LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 ros2 launch cs_robot_description sim.launch.py render_backend:=system`。
 - **同时运行多个仿真导致大 Yaw 乱转 / 时钟跳变**：请先关闭同机正在运行的其他 ROS 2 / Gazebo 仿真实例；若确需并行运行，请指定独立域 ID（例如 `ROS_DOMAIN_ID=42 ros2 launch cs_robot_description sim.launch.py`）。
 - **修改 `config/sim_mcu.yaml` 后 `sim_mcu_node` 退出**：ROS 2 对浮点参数做严格类型检查，角速度/增益/阈值类参数（如 `big_yaw_max_speed: 6.0`）必须保留小数点，不能写成整数 `6`。
 
