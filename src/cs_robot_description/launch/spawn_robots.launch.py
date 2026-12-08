@@ -68,6 +68,7 @@ def _build_actions(context):
         namespace='rm92',
         parameters=[{
             'use_sim_time': True,
+            'publish_frequency': 100.0,
             'robot_description': robot_description,
         }],
         remappings=remappings,
@@ -99,8 +100,6 @@ def _build_actions(context):
             f'/{rname}/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
             f'/{rname}/kinematic_imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
             f'/{rname}/odometry@nav_msgs/msg/Odometry[ignition.msgs.Odometry',
-            f'/{rname}/front_industrial_camera/image@sensor_msgs/msg/Image[ignition.msgs.Image',
-            f'/{rname}/front_industrial_camera/camera_info@sensor_msgs/msg/CameraInfo[ignition.msgs.CameraInfo',
             f'/{rname}/gimbal_imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
             f'/{rname}/small_shooter/shoot@std_msgs/msg/Int32]ignition.msgs.Int32',
             f'/{rname}/small_shooter/set_vel@std_msgs/msg/Float64]ignition.msgs.Double',

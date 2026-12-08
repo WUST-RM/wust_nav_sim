@@ -12,10 +12,6 @@
        ========================================================================= -->
 
   <xacro:property name="rm92_model_name" value="rm92"/>
-  <xacro:property name="cam_width" value="1280"/>
-  <xacro:property name="cam_height" value="720"/>
-  <xacro:property name="cam_fps" value="30"/>
-  <xacro:property name="cam_hfov" value="1.0"/>
   <xacro:property name="shooter_vel" value="20.0"/>
 
   <!-- 标准朝前的云台 Pitch 坐标系（原点在 3_joint 轴心且对齐车身左右中线） -->
@@ -86,29 +82,7 @@
     <origin xyz="0.27 0.0 0.0" rpy="0 0 0"/>
   </joint>
 
-  <!-- Ignition 工业相机传感器 -->
-  <gazebo reference="front_industrial_camera">
-    <sensor name="front_industrial_camera" type="camera">
-      <always_on>true</always_on>
-      <update_rate>${cam_fps}</update_rate>
-      <visualize>false</visualize>
-      <topic>/${rm92_model_name}/front_industrial_camera/image</topic>
-      <camera>
-        <optical_frame_id>front_industrial_camera_optical_frame</optical_frame_id>
-        <camera_info_topic>/${rm92_model_name}/front_industrial_camera/camera_info</camera_info_topic>
-        <horizontal_fov>${cam_hfov}</horizontal_fov>
-        <image>
-          <width>${cam_width}</width>
-          <height>${cam_height}</height>
-          <format>R8G8B8</format>
-        </image>
-        <clip>
-          <near>0.1</near>
-          <far>100.0</far>
-        </clip>
-      </camera>
-    </sensor>
-  </gazebo>
+  <!-- 工业相机传感器已禁用（纯导航仿真无需渲染 1280×720@30Hz 相机，节省 GPU 开销） -->
 
   <!-- 云台 200 Hz IMU（世界系绝对姿态，供自瞄 EKF / 弹道解算使用） -->
   <gazebo reference="gimbal_pitch_link">
