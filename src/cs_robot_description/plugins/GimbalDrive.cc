@@ -49,7 +49,7 @@ public:
     }
 
     yawKp_ = _sdf->Get<double>("yaw_kp", 8.0).first;
-    yawMaxVel_ = _sdf->Get<double>("yaw_max_vel", 4.0).first;
+    yawMaxVel_ = _sdf->Get<double>("yaw_max_vel", 8.0).first;
     yawMaxAcc_ = _sdf->Get<double>("yaw_max_acc", 12.0).first;
     foldKp_ = _sdf->Get<double>("fold_kp", 15.0).first;
     foldMaxVel_ = _sdf->Get<double>("fold_max_vel", 1.5).first;

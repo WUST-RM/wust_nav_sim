@@ -4,30 +4,47 @@
      底盘 (chassis) 及四轮 (L1~L4_Link) 通过 chassis_joint 挂在 gimbal_yaw 下。 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- ===== 质量参数 (kg)，按真车修改 ===== -->
-  <xacro:property name="chassis_mass" value="16.8"/>   <!-- 整车 24kg = 底盘 16.8 + 云台 5.2 + 轮 4×0.5 -->
-  <xacro:property name="gimbal0_mass" value="3.0"/>    <!-- 大 yaw 平台 (gimbal_yaw) -->
-  <xacro:property name="gimbal2_mass" value="0.4"/>
-  <xacro:property name="gimbal1_mass" value="0.3"/>
-  <xacro:property name="gimbal3_mass" value="1.5"/>    <!-- 云台头 -->
-  <xacro:property name="wheel_mass"   value="0.5"/>
+  <!-- ===== 质量与仿真稳定惯量参数（kg） =====
+       适度放大底盘/大 Yaw 质量与转动惯量（inertia_scale），并给轻连杆加最小惯量下限，
+       降低 DART 多体质量矩阵条件数，让撞墙/蹭障碍呈现稳重“撞不动”手感而不弹飞。 -->
+  <xacro:property name="chassis_mass"      value="35.0"/> <!-- 底盘主体质量（放大约 2x 增强贴地稳重感） -->
+  <xacro:property name="gimbal0_mass"      value="6.0"/>  <!-- 大 yaw 平台 (gimbal_yaw) -->
+  <xacro:property name="gimbal2_mass"      value="0.5"/>
+  <xacro:property name="gimbal1_mass"      value="0.5"/>
+  <xacro:property name="gimbal3_mass"      value="1.5"/>  <!-- 云台头（保持低重力矩，避免折叠关节下垂） -->
+  <xacro:property name="wheel_mass"        value="1.0"/>
+  <xacro:property name="body_inertia_scale" value="2.0"/> <!-- 底盘与大 Yaw 转动惯量放大倍率，抑制撞击翘头/甩尾 -->
+  <xacro:property name="min_link_inertia"   value="0.015"/> <!-- 轻连杆最小仿真惯量 (kg·m^2)，压低质量矩阵条件数 -->
   <!-- 云台 yaw 零位：把 CAD 导出的 0_Link 绕 Z 轴转这个角度，使 gimbal_yaw +X 朝枪口前方。
        CAD 零位下枪口朝 -155.36°（与折叠轴 -65.36° 垂直），所以补 +155.36° = 2.7116 rad -->
   <xacro:property name="gimbal_yaw_zero" value="2.7116"/>
   <xacro:property name="wheel_radius" value="0.076"/>
   <xacro:property name="wheel_mu"     value="0.1"/>    <!-- 底盘由 ChassisDrive 直接设速驱动，低摩擦球面支撑不拖滞 -->
 
-  <!-- 实心盒子：碰撞 + 由尺寸自动算惯量 -->
-  <xacro:macro name="box_body" params="m xyz x y z">
+  <!-- 实心圆柱：平滑碰撞（消除方盒棱角铲坡/自旋）+ 放大惯量（用于底盘与大 Yaw 主体） -->
+  <xacro:macro name="cylinder_body" params="m xyz r l scale:=${body_inertia_scale}">
     <inertial>
       <origin xyz="${xyz}" rpy="0 0 0"/>
       <mass value="${m}"/>
-      <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0" iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>
+      <inertia ixx="${scale*m*(3*r*r+l*l)/12}" ixy="0" ixz="0"
+               iyy="${scale*m*(3*r*r+l*l)/12}" iyz="0"
+               izz="${scale*m*r*r/2}"/>
     </inertial>
     <collision>
       <origin xyz="${xyz}" rpy="0 0 0"/>
-      <geometry><box size="${x} ${y} ${z}"/></geometry>
+      <geometry><cylinder radius="${r}" length="${l}"/></geometry>
     </collision>
+  </xacro:macro>
+
+  <!-- 仅惯量无碰撞（带最小惯量下限，用于轻质折叠连杆，避免串联关节数值发散） -->
+  <xacro:macro name="box_inertial" params="m xyz x y z min_i:=${min_link_inertia}">
+    <inertial>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <mass value="${m}"/>
+      <inertia ixx="${max(m*(y*y+z*z)/12, min_i)}" ixy="0" ixz="0"
+               iyy="${max(m*(x*x+z*z)/12, min_i)}" iyz="0"
+               izz="${max(m*(x*x+y*y)/12, min_i)}"/>
+    </inertial>
   </xacro:macro>
 
   <!-- 轮子用球：姿态无关，避免各轮导出坐标系不一致的问题 -->
@@ -44,21 +61,27 @@
   </xacro:macro>
 
   <!-- ===== 唯一根坐标系 gimbal_yaw = 大 Yaw（标准 REP-103：+X朝炮管前方, +Y向左, +Z向上） =====
-       原点位于大 Yaw 中层平台转轴中心（CAD z=0.145 m，离地约 12.4 cm） -->
+       原点位于大 Yaw 中层平台转轴中心（CAD z=0.145 m，离地约 12.4 cm）
+       圆柱碰撞体从底部削薄高度 (l=0.160, z=0.033)：顶高维持 0.2367m (<0.25m 隧道)，底面离地 7.7cm 防铲坡 -->
   <link name="gimbal_yaw">
-    <xacro:box_body m="${gimbal0_mass}" xyz="-0.039775 -0.014763 0.022" x="0.42" y="0.42" z="0.183"/>
+    <xacro:cylinder_body m="${gimbal0_mass}" xyz="-0.039775 -0.014763 0.033" r="0.21" l="0.160"/>
     <visual>
       <origin xyz="0 0 -0.096" rpy="0 0 ${gimbal_yaw_zero}"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/0_Link.STL"/></geometry>
       <material name="gimbal_yaw_mat"><color rgba="0.929411764705882 0.929411764705882 0.929411764705882 1"/></material>
     </visual>
   </link>
+  <gazebo reference="gimbal_yaw">
+    <mu1>${wheel_mu}</mu1>
+    <mu2>${wheel_mu}</mu2>
+  </gazebo>
 
   <!-- ===== 下部底盘 chassis 挂在 gimbal_yaw 下 =====
        原点位于底盘几何中心 / 原 yaw 电机底座高度（CAD z=0.049 m，四轮严格对称 ±0.16723 m）
+       圆柱碰撞体从底部削薄高度 (l=0.130, z=0.106)：顶高维持 0.1987m 不变，底面离地 6.87cm 防托底/铲坡，无棱角自旋
        axis=(0,0,-1)：关节角 q > 0 表示大 Yaw (gimbal_yaw) 相对底盘逆时针(向左)转 +q rad -->
   <link name="chassis">
-    <xacro:box_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.091" x="0.50" y="0.50" z="0.16"/>
+    <xacro:cylinder_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.106" r="0.25" l="0.130"/>
     <visual>
       <origin xyz="-0.00016203 -0.0017341 -0.049" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/base_link.STL"/></geometry>
@@ -74,7 +97,8 @@
     <parent link="gimbal_yaw"/>
     <child link="chassis"/>
     <axis xyz="0 0 -1"/>
-    <limit effort="50" velocity="20"/>
+    <limit effort="150" velocity="20"/>
+    <dynamics damping="0.8" friction="0.0"/>
   </joint>
 
   <!-- ===== 四轮：fixed 挂在 chassis 下，在 /tf_static 中暴露完整四轮 TF ===== -->
@@ -147,9 +171,12 @@
     <child link="L4_Link"/>
   </joint>
 
-  <!-- ===== 云台折叠机构（1/2/3_Link 挂在大 Yaw gimbal_yaw 上） ===== -->
+  <!-- ===== 云台折叠机构（1/2/3_Link 挂在大 Yaw gimbal_yaw 上） =====
+       1_Link / 2_Link 为内部轻质折叠连杆，仅保留惯量去碰撞，避免串联轻连杆卡墙弹飞；
+       3_Link 保留低摩擦收窄碰撞体（水平面严格缩进底盘 0.25m 轮廓内，顶高保持 0.309m 展开 / 0.234m 折叠，
+       既保证撞墙/小陀螺由底盘吃碰撞不飞车，又保留“不缩头过不去 0.25m 矮洞”的物理拦截）。 -->
   <link name="2_Link">
-    <xacro:box_body m="${gimbal2_mass}" xyz="0.034 0.047 0.013" x="0.131" y="0.156" z="0.056"/>
+    <xacro:box_inertial m="${gimbal2_mass}" xyz="0.034 0.047 0.013" x="0.131" y="0.156" z="0.056"/>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/2_Link.STL"/></geometry>
@@ -161,10 +188,11 @@
     <parent link="gimbal_yaw"/>
     <child link="2_Link"/>
     <axis xyz="0 0 1"/>
-    <limit lower="${-pi}" upper="${pi}" effort="50" velocity="5"/>
+    <limit lower="${-pi}" upper="${pi}" effort="10" velocity="5"/>
+    <dynamics damping="0.5" friction="0.0"/>
   </joint>
   <link name="1_Link">
-    <xacro:box_body m="${gimbal1_mass}" xyz="0.029 0.061 -0.04" x="0.107" y="0.172" z="0.167"/>
+    <xacro:box_inertial m="${gimbal1_mass}" xyz="0.029 0.061 -0.04" x="0.107" y="0.172" z="0.167"/>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/1_Link.STL"/></geometry>
@@ -176,21 +204,31 @@
     <parent link="2_Link"/>
     <child link="1_Link"/>
     <axis xyz="0 0 -1"/>
-    <limit lower="${-pi}" upper="${pi}" effort="50" velocity="5"/>
+    <limit lower="${-pi}" upper="${pi}" effort="10" velocity="5"/>
+    <dynamics damping="0.5" friction="0.0"/>
   </joint>
   <link name="3_Link">
-    <xacro:box_body m="${gimbal3_mass}" xyz="0.004 -0.091 0.048" x="0.057" y="0.288" z="0.168"/>
+    <xacro:box_inertial m="${gimbal3_mass}" xyz="0.004 -0.091 0.048" x="0.057" y="0.288" z="0.168"/>
+    <collision>
+      <origin xyz="0.004 -0.035 0.048" rpy="0 0 0"/>
+      <geometry><box size="0.057 0.180 0.168"/></geometry>
+    </collision>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/3_Link.STL"/></geometry>
       <material name="3_Link_mat"><color rgba="0.929411764705882 0.929411764705882 0.929411764705882 1"/></material>
     </visual>
   </link>
+  <gazebo reference="3_Link">
+    <mu1>${wheel_mu}</mu1>
+    <mu2>${wheel_mu}</mu2>
+  </gazebo>
   <joint name="3_joint" type="revolute">
     <origin xyz="0.054117 0.1182 -0.0065" rpy="-3.1416 0 3.1416"/>
     <parent link="1_Link"/>
     <child link="3_Link"/>
     <axis xyz="0 0 1"/>
-    <limit lower="${-pi}" upper="${pi}" effort="50" velocity="5"/>
+    <limit lower="${-pi}" upper="${pi}" effort="10" velocity="5"/>
+    <dynamics damping="0.5" friction="0.0"/>
   </joint>
 </robot>

@@ -19,10 +19,11 @@
           <specular>0.08 0.08 0.08 1</specular>
         </material>
       </visual>
+      <!-- 碰撞用减面清洗后的网格（meshes/rmuc_2027_collision.stl：378,408 面 -> 29,148 面，移除退化面与 <3cm 装饰碎件） -->
       <collision name='collision'>
         <geometry>
           <mesh>
-            <uri>model://rmuc_2027/meshes/rmuc_2027.stl</uri>
+            <uri>model://rmuc_2027/meshes/rmuc_2027_collision.stl</uri>
             <scale>1 1 1</scale>
           </mesh>
         </geometry>

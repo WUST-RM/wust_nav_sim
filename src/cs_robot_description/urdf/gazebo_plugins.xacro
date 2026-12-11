@@ -22,13 +22,13 @@
   <!-- 全向底盘：cs_gz_plugins/ChassisDrive
        根节点 gimbal_yaw 即大 Yaw，vx/vy 天然沿大 Yaw 朝向；
        角速度按 w_gimbal = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
-  <xacro:property name="chassis_max_linear_vel"  value="0.0"/>  <!-- m/s，0 = 不限 -->
-  <xacro:property name="chassis_max_angular_vel" value="0.0"/>  <!-- rad/s -->
+  <xacro:property name="chassis_max_linear_vel"  value="3.5"/>  <!-- m/s，xy 合线速度上限（0 = 不限） -->
+  <xacro:property name="chassis_max_angular_vel" value="10.0"/> <!-- rad/s，底盘自转角速度上限（0 = 不限） -->
   <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，防止速度瞬变导致 IMU 尖峰 -->
   <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2 -->
   <xacro:property name="chassis_time_constant"   value="0.0"/>  <!-- s，一阶响应 -->
   <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车 -->
-  <xacro:property name="chassis_max_tilt"        value="0.5"/>  <!-- rad，防侧翻阈值 -->
+  <xacro:property name="chassis_max_tilt"        value="0.95"/> <!-- rad (≈54.4°)，仅真侧翻时触发，避开 30°~45° 赛场陡坡误触发 -->
   <gazebo>
     <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
       <chassis_link>gimbal_yaw</chassis_link>
