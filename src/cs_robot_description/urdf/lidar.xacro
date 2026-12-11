@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Mid-360 拍平为单一 livox_frame（点云与 IMU 共用），固定在大 yaw（gimbal_yaw_link）。
-       修改下面 6 个安装位姿参数即可，KinematicImu 所需的 0_Link 坐标系位姿会自动换算同步。 -->
+  <!-- Mid-360 拍平为单一 livox_frame（点云与 IMU 共用），直接固定在大 Yaw 根节点 base_link 上。
+       KinematicImu 直接复用相同的 mid360_xyz / mid360_rpy，无需任何坐标换算。 -->
   <xacro:property name="mid360_x"     value="0.121838"/>
   <xacro:property name="mid360_y"     value="-0.123734"/>
   <xacro:property name="mid360_z"     value="0.201"/>
@@ -11,11 +11,6 @@
   <xacro:property name="mid360_yaw"   value="0.78"/>
   <xacro:property name="mid360_xyz"   value="${mid360_x} ${mid360_y} ${mid360_z}"/>
   <xacro:property name="mid360_rpy"   value="${mid360_roll} ${mid360_pitch} ${mid360_yaw}"/>
-  <!-- 自动换算到 0_Link 坐标系（Rz(-gimbal_yaw_zero) * mid360），供挂载在 0_Link 上的 KinematicImu 使用 -->
-  <xacro:property name="mid360_in_0link_xyz"
-    value="${cos(-gimbal_yaw_zero)*mid360_x - sin(-gimbal_yaw_zero)*mid360_y} ${sin(-gimbal_yaw_zero)*mid360_x + cos(-gimbal_yaw_zero)*mid360_y} ${mid360_z}"/>
-  <xacro:property name="mid360_in_0link_rpy"
-    value="${mid360_roll} ${mid360_pitch} ${mid360_yaw - gimbal_yaw_zero}"/>
 
   <link name="livox_frame">
     <inertial>
@@ -33,13 +28,13 @@
   </link>
 
   <joint name="livox_joint" type="fixed">
-    <parent link="gimbal_yaw_link"/>
+    <parent link="gimbal_yaw"/>
     <child link="livox_frame"/>
     <origin xyz="${mid360_xyz}" rpy="${mid360_rpy}"/>
   </joint>
 
   <!-- Mid360 LiDAR — Ignition gpu_lidar 稠密球面深度底层 (360° × [-7°, +52°])
-       原始深度图发往内部话题 /_sim/lidar_raw，由 sim_livox 采样为非重复花瓣点云发布到 /livox/lidar。 -->
+       原始深度图发往内部话题 /_sim/lidar/points，由 sim_livox 采样为非重复花瓣点云发布到 /livox/lidar。 -->
   <gazebo reference="livox_frame">
     <sensor name="mid360_lidar" type="gpu_lidar">
       <pose>0 0 0.03 0 0 0</pose>

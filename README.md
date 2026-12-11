@@ -11,7 +11,7 @@
 
 ## 核心特性
 
-- **极简原生 Gazebo 驱动 (`ChassisDrive` + `GimbalDrive`)**：彻底移除 `gz_ros2_control` 与模拟下位机冗余节点，对外仅暴露 `/cmd_vel`（沿大 Yaw 朝向移动）、`/gimbal_yaw`（自动走最短路径）与 `/fold`（云台折叠/展开），`/joint_states` 100 Hz 直驱全局单根 `base_link` TF 树。
+- **极简原生 Gazebo 驱动 (`ChassisDrive` + `GimbalDrive`)**：彻底移除 `gz_ros2_control` 与模拟下位机冗余节点，控制话题合一为 `/cmd_vel`（`linear.x/y` 沿大 Yaw 平移、`angular.z` 底盘旋转、`angular.y` 大 Yaw 角速度、`angular.x!=0` 最短路径回零）与 `/fold`（云台折叠/展开），`/joint_states` 100 Hz 直驱全局单根 `base_link` TF 树。
 - **高保真 Livox Mid-360 3D 仿真 (`sim_livox`)**：单雷达固定在大 Yaw (`gimbal_yaw_link -> livox_frame`)，基于 GPU 稠密球面深度图重采样出 **360° × [-7°, +52°] 非重复花瓣点云**（200,000 pts/s @ 10 Hz）并配套 200 Hz 刚体运动学 IMU。
 - **可变形缩头哨兵模型 (`RM_9.2`)**：四连杆缩头机构支持仿真中一键折叠/展开变形。
 
@@ -99,11 +99,12 @@ ros2 launch cs_robot_description teleop.launch.py
 
 | 按键 | 功能 |
 | --- | --- |
-| `w` / `s` / `a` / `d` | 大 Yaw 坐标系下前后左右平移（`/cmd_vel`） |
-| `q` / `e` | 底盘左右转向（`/cmd_vel`） |
-| `j` / `l` / `k` | 大 Yaw 左转 / 右转 / 回零对齐车头（`/gimbal_yaw`） |
-| `f` | 触发「停稳 → 归零 → 缩头」/ 恢复展开（`/fold`） |
-| `Space` / `x` | 急停 |
+| `w` / `s` / `a` / `d` | 大 Yaw 坐标系下前后左右平移（`/cmd_vel.linear.x/y`） |
+| `q` / `e` | 底盘左右转向（`/cmd_vel.angular.z`） |
+| `j` / `l` | 大 Yaw 持续左转 / 右转（`/cmd_vel.angular.y`） |
+| `k` | 大 Yaw 停转并走最短路径回零对齐车头（`/cmd_vel.angular.x=1`） |
+| `f` | 云台折叠 / 展开（`/fold`） |
+| `Space` / `x` | 全部急停（原地定住，不回零） |
 | `+` / `-` | 调节线速度 |
 | `[` / `]` | 调节角速度 |
 
@@ -113,22 +114,22 @@ ros2 launch cs_robot_description teleop.launch.py
 | --- | --- | --- | --- |
 | 传感上行 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Mid-360 3D 非重复花瓣点云（10 Hz，frame=`livox_frame`，`SensorDataQoS`） |
 | 传感上行 | `/livox/imu` | `sensor_msgs/msg/Imu` | 200 Hz 刚体运动学 IMU（加速度单位 `g`，frame=`livox_frame`） |
-| 坐标与关节 | `/tf` / `/tf_static` / `/joint_states` | 标准 TF / `JointState` | 根为 `base_link` 的单一完整 TF 树（含 `L1~L4_Link` 四轮、`0_Link`、`gimbal_yaw_link -> livox_frame` 与折叠连杆） |
-| 控制下行 | `/cmd_vel` | `geometry_msgs/msg/Twist` | 沿大 Yaw 朝向的底盘线速度 `(vx, vy)` 与底盘角速度 `wz` |
-| 控制下行 | `/gimbal_yaw` | `std_msgs/msg/Float64` | 大 Yaw (`0_joint`) 目标角 (rad)，自动走最短路径 |
+| 坐标与关节 | `/tf` / `/tf_static` / `/joint_states` | 标准 TF / `JointState` | 根为 `base_link`（大 Yaw）的单一完整 TF 树，下挂 `chassis_link`（及 `L1~L4_Link` 四轮）、`livox_frame` 与折叠连杆 |
+| 控制下行 | `/cmd_vel` | `geometry_msgs/msg/Twist` | `linear.x/y` 大 Yaw 朝向平移，`angular.z` 底盘角速度，`angular.y` 大 Yaw 角速度，`angular.x!=0` 触发大 Yaw 最短路径回零 |
 | 控制下行 | `/fold` | `std_msgs/msg/Bool` | 云台折叠 (`true`) / 展开 (`false`) |
 
 ### TF 树与 RViz2 配置
 
 - **RViz2 配置文件**：`src/cs_robot_description/rviz/sim_lidar.rviz`（`sim.launch.py` 默认加载，已预置 `Fixed Frame: base_link`、RobotModel、全部 TF 坐标轴与 `/livox/lidar` 3D 点云；也可单独执行 `rviz2 -d src/cs_robot_description/rviz/sim_lidar.rviz` 打开）。
-- **TF 树结构**（根为 `base_link`，可通过 `ros2 run rqt_tf_tree rqt_tf_tree` 查看）：
+- **TF 树结构**（根为大 Yaw `base_link`，可通过 `ros2 run rqt_tf_tree rqt_tf_tree` 查看）：
 
 ```text
-base_link
- ├── L1_Link / L2_Link / L3_Link / L4_Link   [static]
- └── 0_Link                                  [dynamic]
-      ├── gimbal_yaw_link -> livox_frame     [static]
-      └── 2_Link -> 1_Link -> 3_Link         [dynamic]
+base_link  (根坐标系，与大 Yaw 固连，+X 朝枪口前方)
+ ├── gimbal_yaw                         [static]
+ │    ├── livox_frame                   [static]
+ │    └── 2_Link -> 1_Link -> 3_Link    [dynamic]
+ └── chassis_link                       [dynamic]  (chassis_joint)
+      └── L1_Link / L2_Link / L3_Link / L4_Link [static]
 ```
 
 ## 常见问题排查

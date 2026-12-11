@@ -1,8 +1,27 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- 原生云台大 Yaw (chassis_joint) + 折叠控制插件（先于 ChassisDrive 执行 PreUpdate，
+       确保 ChassisDrive 读取当步 chassis_joint 角速度指令实现底盘/大 Yaw 精确解耦） -->
+  <gazebo>
+    <plugin filename="GimbalDrive" name="cs_gz_plugins::GimbalDrive">
+      <yaw_joint>chassis_joint</yaw_joint>
+      <cmd_topic>/cmd_vel</cmd_topic>
+      <fold_topic>/fold</fold_topic>
+      <joint_state_topic>/joint_states</joint_state_topic>
+      <cmd_timeout>0.5</cmd_timeout>
+      <yaw_kp>8.0</yaw_kp>
+      <yaw_max_vel>4.0</yaw_max_vel>
+      <yaw_max_acc>12.0</yaw_max_acc>
+      <fold_kp>15.0</fold_kp>
+      <fold_max_vel>1.5</fold_max_vel>
+      <joint_state_publish_frequency>100</joint_state_publish_frequency>
+    </plugin>
+  </gazebo>
+
   <!-- 全向底盘：cs_gz_plugins/ChassisDrive
-       直接订阅 /cmd_vel，且通过 yaw_joint=0_joint 让 vx/vy 始终沿大 Yaw 朝向移动 -->
+       根节点 base_link 即大 Yaw，vx/vy 天然沿大 Yaw 朝向；
+       角速度按 w_base = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
   <xacro:property name="chassis_max_linear_vel"  value="0.0"/>  <!-- m/s，0 = 不限 -->
   <xacro:property name="chassis_max_angular_vel" value="0.0"/>  <!-- rad/s -->
   <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，防止速度瞬变导致 IMU 尖峰 -->
@@ -13,7 +32,7 @@
   <gazebo>
     <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
       <chassis_link>base_link</chassis_link>
-      <yaw_joint>0_joint</yaw_joint>
+      <yaw_joint>chassis_joint</yaw_joint>
       <topic>/cmd_vel</topic>
       <max_linear_vel>${chassis_max_linear_vel}</max_linear_vel>
       <max_angular_vel>${chassis_max_angular_vel}</max_angular_vel>
@@ -27,26 +46,11 @@
     </plugin>
   </gazebo>
 
-  <!-- 原生云台大 Yaw + 折叠控制插件：直接消费 /gimbal_yaw 与 /fold，发布 /joint_states，
-       彻底替代 gz_ros2_control，消灭多余 *_controller/* 话题 -->
-  <gazebo>
-    <plugin filename="GimbalDrive" name="cs_gz_plugins::GimbalDrive">
-      <yaw_topic>/gimbal_yaw</yaw_topic>
-      <fold_topic>/fold</fold_topic>
-      <joint_state_topic>/joint_states</joint_state_topic>
-      <yaw_kp>15.0</yaw_kp>
-      <yaw_max_vel>8.0</yaw_max_vel>
-      <fold_kp>15.0</fold_kp>
-      <fold_max_vel>1.5</fold_max_vel>
-      <joint_state_publish_frequency>100</joint_state_publish_frequency>
-    </plugin>
-  </gazebo>
-
-  <!-- Mid-360 运动学 IMU：挂载在 0_Link 上与点云刚体同步，发往 /_sim/imu_raw 再由 sim_livox 转为 /livox/imu -->
+  <!-- Mid-360 运动学 IMU：直接挂载在 base_link (大 Yaw)，与 livox_frame 刚体位姿完全一致 -->
   <gazebo>
     <plugin filename="KinematicImu" name="cs_gz_plugins::KinematicImu">
-      <link>0_Link</link>
-      <imu_pose>${mid360_in_0link_xyz} ${mid360_in_0link_rpy}</imu_pose>
+      <link>base_link</link>
+      <imu_pose>${mid360_xyz} ${mid360_rpy}</imu_pose>
       <topic>/_sim/imu_raw</topic>
       <frame_id>livox_frame</frame_id>
       <update_rate>200</update_rate>

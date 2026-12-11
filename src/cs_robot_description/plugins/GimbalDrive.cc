@@ -1,10 +1,10 @@
 // ===========================================================================
 // GimbalDrive：哨兵大 Yaw (0_joint) + 折叠连杆 (1/2/3_joint) 原生 Gazebo 插件
 //
-// 替代 gz_ros2_control，彻底消除 controller_manager / transition_event /
-// dynamic_joint_states 等冗余话题与启动等待：
-//   - 订阅 /gimbal_yaw (ignition.msgs.Double)：大 Yaw 目标角 (rad)，自动走最短路径 (wrapPi)
-//   - 订阅 /fold       (ignition.msgs.Boolean)：false=展开 [1,0,-1]，true=折叠 [0,0,0]
+// 与 ChassisDrive 共听同一个 /cmd_vel (ignition.msgs.Twist)，零冗余话题：
+//   - /cmd_vel.angular.y ：大 Yaw (0_joint) 相对底盘角速度 (rad/s)，0 = 锁定当前角度
+//   - /cmd_vel.angular.x ：非零 (|x| > 0.5) 触发大 Yaw 走最短路径回零对齐车头
+//   - /fold (Boolean)    ：false=展开 [1,0,-1]，true=折叠 [0,0,0]
 //   - 发布 /joint_states (ignition.msgs.Model, 100 Hz)：驱动 robot_state_publisher 广播全局 TF
 // ===========================================================================
 #include <algorithm>
@@ -14,7 +14,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <vector>
 
 #include <ignition/gazebo/Conversions.hh>
 #include <ignition/gazebo/Model.hh>
@@ -24,8 +23,8 @@
 #include <ignition/gazebo/components/JointVelocity.hh>
 #include <ignition/gazebo/components/JointVelocityCmd.hh>
 #include <ignition/msgs/boolean.pb.h>
-#include <ignition/msgs/double.pb.h>
 #include <ignition/msgs/model.pb.h>
+#include <ignition/msgs/twist.pb.h>
 #include <ignition/plugin/Register.hh>
 #include <ignition/transport/Node.hh>
 
@@ -49,18 +48,21 @@ public:
       return;
     }
 
-    yawKp_ = _sdf->Get<double>("yaw_kp", 15.0).first;
-    yawMaxVel_ = _sdf->Get<double>("yaw_max_vel", 8.0).first;
+    yawKp_ = _sdf->Get<double>("yaw_kp", 8.0).first;
+    yawMaxVel_ = _sdf->Get<double>("yaw_max_vel", 4.0).first;
+    yawMaxAcc_ = _sdf->Get<double>("yaw_max_acc", 12.0).first;
     foldKp_ = _sdf->Get<double>("fold_kp", 15.0).first;
     foldMaxVel_ = _sdf->Get<double>("fold_max_vel", 1.5).first;
+    cmdTimeout_ = _sdf->Get<double>("cmd_timeout", 0.5).first;
     const double pubHz = _sdf->Get<double>("joint_state_publish_frequency", 100.0).first;
     pubPeriod_ = pubHz > 0 ? 1.0 / pubHz : 0.01;
 
-    const auto yawTopic = _sdf->Get<std::string>("yaw_topic", "/gimbal_yaw").first;
+    const auto yawJoint = _sdf->Get<std::string>("yaw_joint", "chassis_joint").first;
+    const auto cmdTopic = _sdf->Get<std::string>("cmd_topic", "/cmd_vel").first;
     const auto foldTopic = _sdf->Get<std::string>("fold_topic", "/fold").first;
     const auto jsTopic = _sdf->Get<std::string>("joint_state_topic", "/joint_states").first;
 
-    jointNames_ = {"0_joint", "1_joint", "2_joint", "3_joint"};
+    jointNames_ = {yawJoint, "1_joint", "2_joint", "3_joint"};
     unfoldPos_ = {1.0, 0.0, -1.0};
     foldPos_ = {0.0, 0.0, 0.0};
 
@@ -82,12 +84,12 @@ public:
       _ecm.SetComponentData<components::JointPositionReset>(joints_[i], {initPos[i]});
     }
 
-    node_.Subscribe(yawTopic, &GimbalDrive::OnYawCmd, this);
+    node_.Subscribe(cmdTopic, &GimbalDrive::OnCmdVel, this);
     node_.Subscribe(foldTopic, &GimbalDrive::OnFoldCmd, this);
     jsPub_ = node_.Advertise<msgs::Model>(jsTopic);
 
     ok_ = true;
-    ignmsg << "[GimbalDrive] 启动成功: yaw=" << yawTopic << " fold=" << foldTopic
+    ignmsg << "[GimbalDrive] 启动成功: cmd=" << cmdTopic << " fold=" << foldTopic
            << " joint_states=" << jsTopic << " (" << pubHz << " Hz)" << std::endl;
   }
 
@@ -95,19 +97,67 @@ public:
   {
     if (!ok_ || _info.paused) return;
 
-    double yawTarget;
+    const double now = std::chrono::duration<double>(_info.simTime).count();
+    const double dt = std::chrono::duration<double>(_info.dt).count();
+    if (dt <= 0.0) return;
+
+    double yawVel;
+    bool homeReq;
     bool fold;
     {
       std::lock_guard<std::mutex> lk(mtx_);
-      yawTarget = yawTarget_;
+      if (newCmd_) {
+        lastCmdTime_ = now;
+        newCmd_ = false;
+      }
+      yawVel = yawVelCmd_;
+      homeReq = homeRequested_;
+      homeRequested_ = false;
       fold = fold_;
     }
 
-    // 1. 大 Yaw (0_joint)：连续旋转，始终按最短角度路径 (-pi, pi] 跟踪目标角
+    if (cmdTimeout_ > 0 && now - lastCmdTime_ > cmdTimeout_) {
+      yawVel = 0.0;
+    }
+
+    // 1. 大 Yaw (chassis_joint)：angular.x!=0 触发最短路径回零；angular.y 控转速；0 时锁定当前角度防漂移
     const double q0 = readPos(_ecm, joints_[0]);
-    const double yawErr = std::atan2(std::sin(yawTarget - q0), std::cos(yawTarget - q0));
-    const double v0 = std::clamp(yawKp_ * yawErr, -yawMaxVel_, yawMaxVel_);
-    setVelCmd(_ecm, joints_[0], v0);
+    if (homeReq) {
+      homing_ = true;
+      haveHoldTarget_ = false;
+    } else if (std::abs(yawVel) > 1e-4) {
+      homing_ = false;
+      haveHoldTarget_ = false;
+    }
+
+    double v0Desired = 0.0;
+    if (homing_) {
+      const double err = std::atan2(std::sin(-q0), std::cos(-q0));
+      v0Desired = std::clamp(yawKp_ * err, -yawMaxVel_, yawMaxVel_);
+      if (std::abs(err) < 0.005 && std::abs(yawVelState_) < 0.05) {
+        homing_ = false;
+        yawHoldTarget_ = q0 + err;
+        haveHoldTarget_ = true;
+        v0Desired = 0.0;
+      }
+    } else if (std::abs(yawVel) > 1e-4) {
+      v0Desired = std::clamp(yawVel, -yawMaxVel_, yawMaxVel_);
+    } else {
+      if (!haveHoldTarget_) {
+        if (std::abs(yawVelState_) < 0.05) {
+          yawHoldTarget_ = q0;
+          haveHoldTarget_ = true;
+        }
+        v0Desired = 0.0;
+      } else {
+        v0Desired = std::clamp(yawKp_ * (yawHoldTarget_ - q0), -yawMaxVel_, yawMaxVel_);
+      }
+    }
+
+    // 平滑角加速度限幅，避免大 Yaw 瞬时阶跃冲击云台连杆与 IMU
+    const double maxDv = yawMaxAcc_ * dt;
+    yawVelState_ += std::clamp(v0Desired - yawVelState_, -maxDv, maxDv);
+    setVelCmd(_ecm, joints_[0], yawVelState_);
 
     // 2. 折叠机构 (1_joint, 2_joint, 3_joint)
     const auto & targetFold = fold ? foldPos_ : unfoldPos_;
@@ -142,11 +192,17 @@ public:
   }
 
 private:
-  void OnYawCmd(const msgs::Double & _msg)
+  void OnCmdVel(const msgs::Twist & _msg)
   {
-    if (!std::isfinite(_msg.data())) return;
+    const double wy = _msg.angular().y();
+    const double wx = _msg.angular().x();
+    if (!std::isfinite(wy) || !std::isfinite(wx)) return;
     std::lock_guard<std::mutex> lk(mtx_);
-    yawTarget_ = _msg.data();
+    yawVelCmd_ = wy;
+    if (std::abs(wx) > 0.5) {
+      homeRequested_ = true;
+    }
+    newCmd_ = true;
   }
 
   void OnFoldCmd(const msgs::Boolean & _msg)
@@ -184,13 +240,22 @@ private:
   std::array<double, 3> foldPos_{0.0, 0.0, 0.0};
   bool ok_{false};
 
-  double yawKp_{15.0}, yawMaxVel_{8.0};
+  double yawKp_{8.0}, yawMaxVel_{4.0}, yawMaxAcc_{12.0};
   double foldKp_{15.0}, foldMaxVel_{1.5};
+  double cmdTimeout_{0.5};
   double pubPeriod_{0.01}, lastPubTime_{-1e9};
 
   std::mutex mtx_;
-  double yawTarget_{0.0};
+  double yawVelCmd_{0.0};
+  bool homeRequested_{false};
+  bool newCmd_{false};
+  double lastCmdTime_{-1e9};
   bool fold_{false};
+
+  bool homing_{false};
+  bool haveHoldTarget_{true};
+  double yawHoldTarget_{0.0};
+  double yawVelState_{0.0};
 
   transport::Node node_;
   transport::Node::Publisher jsPub_;

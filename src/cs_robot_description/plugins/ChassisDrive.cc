@@ -36,6 +36,8 @@
 #include <ignition/gazebo/components/AngularVelocity.hh>
 #include <ignition/gazebo/components/AngularVelocityCmd.hh>
 #include <ignition/gazebo/components/JointPosition.hh>
+#include <ignition/gazebo/components/JointVelocity.hh>
+#include <ignition/gazebo/components/JointVelocityCmd.hh>
 #include <ignition/gazebo/components/LinearVelocity.hh>
 #include <ignition/gazebo/components/LinearVelocityCmd.hh>
 #include <ignition/gazebo/components/Pose.hh>
@@ -89,8 +91,11 @@ public:
     const auto yawJointName = _sdf->Get<std::string>("yaw_joint", "").first;
     if (!yawJointName.empty()) {
       yawJoint_ = model_.JointByName(_ecm, yawJointName);
-      if (yawJoint_ != kNullEntity && !_ecm.Component<components::JointPosition>(yawJoint_)) {
-        _ecm.CreateComponent(yawJoint_, components::JointPosition());
+      if (yawJoint_ != kNullEntity) {
+        if (!_ecm.Component<components::JointPosition>(yawJoint_))
+          _ecm.CreateComponent(yawJoint_, components::JointPosition());
+        if (!_ecm.Component<components::JointVelocity>(yawJoint_))
+          _ecm.CreateComponent(yawJoint_, components::JointVelocity());
       }
     }
     node_.Subscribe(cmdTopic, &ChassisDrive::OnCmd, this);
@@ -144,15 +149,23 @@ public:
     const auto rotLink = poseC->Data().Rot();
     math::Vector3d fwd = rotLink.RotateVector(math::Vector3d::UnitX);
     if (std::hypot(fwd.X(), fwd.Y()) < 1e-3) fwd = -rotLink.RotateVector(math::Vector3d::UnitZ);  // 车头朝天时退而用车底朝向
-    double heading = std::atan2(fwd.Y(), fwd.X());
-    // 若配置了大 Yaw 关节（如 0_joint），则 cmd_vel 的 vx/vy 自动按大 Yaw 朝向移动
+    const double heading = std::atan2(fwd.Y(), fwd.X());
+    const double ch = std::cos(heading), sh = std::sin(heading);
+
+    // base_link 为大 Yaw 根节点，chassis_joint (axis=-Z) 满足 w_base - w_chassis = dq_joint，
+    // 因此施加到根节点的角速度 = w_chassis_cmd + dq_joint_cmd，才能让按 J/L 或 K 时底盘稳稳停在原地、只转大 Yaw
+    double dqCmd = 0.0;
+    double dqMeas = 0.0;
     if (yawJoint_ != kNullEntity) {
-      const auto * jp = _ecm.Component<components::JointPosition>(yawJoint_);
-      if (jp && !jp->Data().empty()) {
-        heading += jp->Data()[0];
+      if (const auto * vc = _ecm.Component<components::JointVelocityCmd>(yawJoint_);
+          vc && !vc->Data().empty()) {
+        dqCmd = vc->Data()[0];
+      }
+      if (const auto * vm = _ecm.Component<components::JointVelocity>(yawJoint_);
+          vm && !vm->Data().empty()) {
+        dqMeas = vm->Data()[0];
       }
     }
-    const double ch = std::cos(heading), sh = std::sin(heading);
 
     // 4. 从“实测速度”出发做一阶响应和限加速度。被墙/台阶挡住时实测速度≈0，
     //    每步只往前加 a*dt，等效于电机推力有上限；以前从内部积分值出发，挡住了也一直硬推，
@@ -160,7 +173,7 @@ public:
     const bool limited = tau_ > 0 || maxLinAcc_ > 0 || maxAngAcc_ > 0;
     if (limited) {
       const auto & vw = linC->Data();
-      state_.Set(ch * vw.X() + sh * vw.Y(), -sh * vw.X() + ch * vw.Y(), angC->Data().Z());
+      state_.Set(ch * vw.X() + sh * vw.Y(), -sh * vw.X() + ch * vw.Y(), angC->Data().Z() - dqMeas);
     }
     math::Vector3d desired = target;
     if (tau_ > 0) desired = state_ + (target - state_) * std::min(1.0, dt / tau_);
@@ -169,15 +182,12 @@ public:
     if (maxAngAcc_ > 0) dv.Z() = std::clamp(dv.Z(), -maxAngAcc_ * dt, maxAngAcc_ * dt);
     state_ += dv;
 
-    // 5. 在“水平航向系”里施加指令：只取车头在水平面上的朝向（yaw），vx/vy 沿水平面，wz 绕竖直轴。
-    //    竖直速度和 roll/pitch 角速度交给物理（重力、落地、斜坡）。
-    //    以前在车体系里替换分量：车一旦被台阶/墙顶得倾斜，“车体 x”就带上竖直分量，
-    //    插件会硬推着车往上爬，最后车竖起来侧着跑。
+    // 5. 在“水平航向系”里施加指令：vx/vy 沿大 Yaw (base_link) 水平面，wWorld.Z = w_chassis + dq_joint。
     math::Vector3d vWorld = linC->Data();
     math::Vector3d wWorld = angC->Data();
     vWorld.X() = ch * state_.X() - sh * state_.Y();
     vWorld.Y() = sh * state_.X() + ch * state_.Y();
-    wWorld.Z() = state_.Z();
+    wWorld.Z() = state_.Z() + dqCmd;
 
     // 6. 防侧翻：倾斜超过 max_tilt 后，给一个把车摆正的 roll/pitch 角速度，摆到 2° 以内再交还物理。
     //    max_tilt 以下完全不管，斜坡、颠簸照常。真车重心低、不会被这点碰撞顶翻，仿真里用这个兜底。
