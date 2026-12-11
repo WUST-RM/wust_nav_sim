@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <ignition/gazebo/Conversions.hh>
 #include <ignition/gazebo/Model.hh>
@@ -82,6 +83,25 @@ public:
     const std::array<double, 4> initPos = {0.0, unfoldPos_[0], unfoldPos_[1], unfoldPos_[2]};
     for (size_t i = 0; i < 4; ++i) {
       _ecm.SetComponentData<components::JointPositionReset>(joints_[i], {initPos[i]});
+    }
+
+    // 被动万向轮关节：若 URDF 存在则一并上报 /joint_states，确保 robot_state_publisher TF 树完整无缺省
+    const std::array<std::string, 8> passiveCandidates = {
+      "L1_univ_x_joint", "L1_univ_y_joint",
+      "L2_univ_x_joint", "L2_univ_y_joint",
+      "L3_univ_x_joint", "L3_univ_y_joint",
+      "L4_univ_x_joint", "L4_univ_y_joint"
+    };
+    for (const auto & name : passiveCandidates) {
+      const Entity e = model_.JointByName(_ecm, name);
+      if (e != kNullEntity) {
+        if (!_ecm.Component<components::JointPosition>(e))
+          _ecm.CreateComponent(e, components::JointPosition());
+        if (!_ecm.Component<components::JointVelocity>(e))
+          _ecm.CreateComponent(e, components::JointVelocity());
+        passiveJointNames_.push_back(name);
+        passiveJoints_.push_back(e);
+      }
     }
 
     node_.Subscribe(cmdTopic, &GimbalDrive::OnCmdVel, this);
@@ -187,6 +207,12 @@ public:
       j->mutable_axis1()->set_position(readPos(_ecm, joints_[i]));
       j->mutable_axis1()->set_velocity(readVel(_ecm, joints_[i]));
     }
+    for (size_t i = 0; i < passiveJoints_.size(); ++i) {
+      auto * j = msg.add_joint();
+      j->set_name(passiveJointNames_[i]);
+      j->mutable_axis1()->set_position(readPos(_ecm, passiveJoints_[i]));
+      j->mutable_axis1()->set_velocity(readVel(_ecm, passiveJoints_[i]));
+    }
 
     jsPub_.Publish(msg);
   }
@@ -236,6 +262,8 @@ private:
   Model model_{kNullEntity};
   std::array<Entity, 4> joints_{kNullEntity, kNullEntity, kNullEntity, kNullEntity};
   std::array<std::string, 4> jointNames_;
+  std::vector<Entity> passiveJoints_;
+  std::vector<std::string> passiveJointNames_;
   std::array<double, 3> unfoldPos_{1.0, 0.0, -1.0};
   std::array<double, 3> foldPos_{0.0, 0.0, 0.0};
   bool ok_{false};

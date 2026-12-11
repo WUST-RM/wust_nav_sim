@@ -1,4 +1,7 @@
+import getpass
 import os
+import re
+import socket
 import subprocess
 
 import yaml
@@ -40,16 +43,22 @@ def _build_actions(context):
         value=os.pathsep.join(plugin_paths),
     )
 
-    # 隔离 Ignition Transport 分区，避免与同机其他 Gazebo 仿真实例串场
+    # 隔离 Ignition Transport 分区并绑定本机回环，与 gazebo.launch.py 保持完全一致
+    default_partition = re.sub(
+        r'[^A-Za-z0-9_-]+', '_', f'wust_nav_sim_{socket.gethostname()}_{getpass.getuser()}'
+    )
     ign_partition = (
         LaunchConfiguration('ign_partition').perform(context).strip()
         or os.environ.get('IGN_PARTITION', '').strip()
-        or 'wust_nav_sim'
+        or default_partition
     )
     set_ign_partition = SetEnvironmentVariable(
         name='IGN_PARTITION',
         value=ign_partition,
     )
+    ign_ip = os.environ.get('IGN_IP', '').strip() or '127.0.0.1'
+    set_ign_ip = SetEnvironmentVariable(name='IGN_IP', value=ign_ip)
+    set_gz_ip = SetEnvironmentVariable(name='GZ_IP', value=os.environ.get('GZ_IP', '').strip() or ign_ip)
 
     # robot_state_publisher 运行在根命名空间，直接发布全局 /tf、/tf_static、/robot_description
     robot_state_publisher = Node(
@@ -67,6 +76,7 @@ def _build_actions(context):
         package='ros_gz_sim',
         executable='create',
         arguments=[
+            '-world', 'default',
             '-string', robot_description,
             '-name', robot['name'],
             '-x', x_pose,
@@ -113,6 +123,8 @@ def _build_actions(context):
 
     return [
         set_ign_partition,
+        set_ign_ip,
+        set_gz_ip,
         set_plugin_path,
         robot_state_publisher,
         spawn_robot,

@@ -24,7 +24,7 @@
        角速度按 w_gimbal = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
   <xacro:property name="chassis_max_linear_vel"  value="3.5"/>  <!-- m/s，xy 合线速度上限（0 = 不限） -->
   <xacro:property name="chassis_max_angular_vel" value="10.0"/> <!-- rad/s，底盘自转角速度上限（0 = 不限） -->
-  <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，防止速度瞬变导致 IMU 尖峰 -->
+  <xacro:property name="chassis_max_linear_acc"  value="6.0"/>  <!-- m/s^2，兼顾 22° 陡坡爬坡推力(g·sin22°≈3.7)与防止速度瞬变 IMU 尖峰 -->
   <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2 -->
   <xacro:property name="chassis_time_constant"   value="0.0"/>  <!-- s，一阶响应 -->
   <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车 -->

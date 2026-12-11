@@ -31,6 +31,7 @@ def _build_actions(context):
     launch_dir = os.path.join(pkg_share, 'launch')
 
     gui = LaunchConfiguration('gui').perform(context)
+    gui_delay = LaunchConfiguration('gui_delay').perform(context)
     world = LaunchConfiguration('world').perform(context)
     rviz = LaunchConfiguration('rviz').perform(context).lower() == 'true'
     rviz_delay = float(LaunchConfiguration('rviz_delay').perform(context))
@@ -48,6 +49,7 @@ def _build_actions(context):
         PythonLaunchDescriptionSource(os.path.join(launch_dir, 'gazebo.launch.py')),
         launch_arguments={
             'gui': gui,
+            'gui_delay': gui_delay,
             'run': 'true',
             'world': world,
             'render_backend': render_backend,
@@ -55,8 +57,9 @@ def _build_actions(context):
         }.items(),
     )
 
+    # 先于 Gazebo GUI (3.5s) 在 2.0s 生成机器人，避免与 GUI 抢占服务端 scene/info 锁导致 create 超时
     spawn = TimerAction(
-        period=3.0,
+        period=2.0,
         actions=[IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(launch_dir, 'spawn_robots.launch.py')),
             launch_arguments={
@@ -109,6 +112,10 @@ def generate_launch_description():
             description='是否打开 Gazebo 图形界面',
         ),
         DeclareLaunchArgument(
+            'gui_delay', default_value='3.5',
+            description='等待服务端加载地图并生成机器人后再启动 Gazebo GUI 的延迟（秒）',
+        ),
+        DeclareLaunchArgument(
             'world', default_value='',
             description='覆盖 sim.yaml 的世界名（如 rmuc_2027_world / rmul_2027_world）',
         ),
@@ -117,7 +124,7 @@ def generate_launch_description():
             description='是否同步启动 Mid-360 3D 点云 RViz2 视图',
         ),
         DeclareLaunchArgument(
-            'rviz_delay', default_value='4.0',
+            'rviz_delay', default_value='4.5',
             description='等待仿真机器人生成后再启动 RViz2 的延迟（秒）',
         ),
         DeclareLaunchArgument(

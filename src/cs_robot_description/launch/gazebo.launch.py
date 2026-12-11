@@ -1,4 +1,7 @@
+import getpass
 import os
+import re
+import socket
 import subprocess
 import time
 
@@ -64,16 +67,24 @@ def _build_actions(context):
         value=resource_path,
     )
 
-    # 隔离 Ignition Transport 分区，避免与同机其他 Gazebo 仿真实例（同样 world name='default'）抢占地图与时钟
+    # 隔离 Ignition Transport 分区并绑定本机回环 (127.0.0.1)：
+    # 默认分区自带本机 hostname+user，避免同局域网/实验室 Wi-Fi 下其他跑同仓库的队友串台，
+    # 同时禁止 Ignition 误选 docker0 (172.17.0.1) 或经无线网卡多播导致 /world/default/create 超时、GUI 黑屏、/clock 抢占。
+    default_partition = re.sub(
+        r'[^A-Za-z0-9_-]+', '_', f'wust_nav_sim_{socket.gethostname()}_{getpass.getuser()}'
+    )
     ign_partition = (
         LaunchConfiguration('ign_partition').perform(context).strip()
         or os.environ.get('IGN_PARTITION', '').strip()
-        or 'wust_nav_sim'
+        or default_partition
     )
     set_ign_partition = SetEnvironmentVariable(
         name='IGN_PARTITION',
         value=ign_partition,
     )
+    ign_ip = os.environ.get('IGN_IP', '').strip() or '127.0.0.1'
+    set_ign_ip = SetEnvironmentVariable(name='IGN_IP', value=ign_ip)
+    set_gz_ip = SetEnvironmentVariable(name='GZ_IP', value=os.environ.get('GZ_IP', '').strip() or ign_ip)
 
     # 插件路径：内置 ChassisDrive / GimbalDrive / KinematicImu 在 <pkg_prefix>/lib
     plugin_dirs = [os.path.join(pkg_prefix, 'lib')]
@@ -116,11 +127,14 @@ def _build_actions(context):
         ],
     ) if gui else None
 
+    # 直接桥接 /world/default/clock 并重映射到 /clock：Ignition 偶发检测到旧 /clock 发布者时会跳过根 /clock，
+    # 但 /world/default/clock 必然常驻发布，彻底避免 /clock 停走导致 RViz2 点云 Decay 失效无限堆积。
     clock_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         name='clock_bridge',
-        arguments=['/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'],
+        arguments=['/world/default/clock@rosgraph_msgs/msg/Clock[ignition.msgs.Clock'],
+        remappings=[('/world/default/clock', '/clock')],
         output='screen',
     )
 
@@ -165,6 +179,8 @@ def _build_actions(context):
         ),
         cleanup_on_shutdown,
         set_ign_partition,
+        set_ign_ip,
+        set_gz_ip,
         set_resource_path,
         set_gz_resource_path,
         set_plugin_path,
@@ -180,7 +196,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('run', default_value='false'),
-        DeclareLaunchArgument('gui_delay', default_value='2.5',
+        DeclareLaunchArgument('gui_delay', default_value='3.5',
                               description='等待 Gazebo server 加载世界后再启动 GUI 的延迟（秒），避免空视口竞态'),
         DeclareLaunchArgument('world', default_value='',
                               description='覆盖 sim.yaml 的世界名，如 rmuc_2027_world / rmul_2027_world'),
