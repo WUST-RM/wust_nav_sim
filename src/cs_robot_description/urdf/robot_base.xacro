@@ -1,17 +1,17 @@
 <?xml version="1.0"?>
 <!-- 仿真用简化模型：视觉沿用 SolidWorks 导出的 STL，碰撞和惯量全部用基础形状。
-     TF 树以大 Yaw (gimbal_link, REP-103: +X朝枪口前方, +Y向左, +Z向上) 为唯一根坐标系，
-     底盘 (chassis_link) 及四轮 (L1~L4_Link) 通过 chassis_joint 挂在 gimbal_link 下。 -->
+     TF 树以大 Yaw (gimbal_yaw, REP-103: +X朝枪口前方, +Y向左, +Z向上) 为唯一根坐标系，
+     底盘 (chassis) 及四轮 (L1~L4_Link) 通过 chassis_joint 挂在 gimbal_yaw 下。 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- ===== 质量参数 (kg)，按真车修改 ===== -->
   <xacro:property name="chassis_mass" value="16.8"/>   <!-- 整车 24kg = 底盘 16.8 + 云台 5.2 + 轮 4×0.5 -->
-  <xacro:property name="gimbal0_mass" value="3.0"/>    <!-- 大 yaw 平台 (gimbal_link) -->
+  <xacro:property name="gimbal0_mass" value="3.0"/>    <!-- 大 yaw 平台 (gimbal_yaw) -->
   <xacro:property name="gimbal2_mass" value="0.4"/>
   <xacro:property name="gimbal1_mass" value="0.3"/>
   <xacro:property name="gimbal3_mass" value="1.5"/>    <!-- 云台头 -->
   <xacro:property name="wheel_mass"   value="0.5"/>
-  <!-- 云台 yaw 零位：把 CAD 导出的 0_Link 绕 Z 轴转这个角度，使 gimbal_link +X 朝枪口前方。
+  <!-- 云台 yaw 零位：把 CAD 导出的 0_Link 绕 Z 轴转这个角度，使 gimbal_yaw +X 朝枪口前方。
        CAD 零位下枪口朝 -155.36°（与折叠轴 -65.36° 垂直），所以补 +155.36° = 2.7116 rad -->
   <xacro:property name="gimbal_yaw_zero" value="2.7116"/>
   <xacro:property name="wheel_radius" value="0.076"/>
@@ -43,41 +43,41 @@
     </collision>
   </xacro:macro>
 
-  <!-- ===== 唯一根坐标系 gimbal_link = 大 Yaw（标准 REP-103：+X朝炮管前方, +Y向左, +Z向上） =====
+  <!-- ===== 唯一根坐标系 gimbal_yaw = 大 Yaw（标准 REP-103：+X朝炮管前方, +Y向左, +Z向上） =====
        原点位于大 Yaw 中层平台转轴中心（CAD z=0.145 m，离地约 12.4 cm） -->
-  <link name="gimbal_link">
+  <link name="gimbal_yaw">
     <xacro:box_body m="${gimbal0_mass}" xyz="-0.039775 -0.014763 0.022" x="0.42" y="0.42" z="0.183"/>
     <visual>
       <origin xyz="0 0 -0.096" rpy="0 0 ${gimbal_yaw_zero}"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/0_Link.STL"/></geometry>
-      <material name="gimbal_link_mat"><color rgba="0.929411764705882 0.929411764705882 0.929411764705882 1"/></material>
+      <material name="gimbal_yaw_mat"><color rgba="0.929411764705882 0.929411764705882 0.929411764705882 1"/></material>
     </visual>
   </link>
 
-  <!-- ===== 下部底盘 chassis_link 挂在 gimbal_link 下 =====
+  <!-- ===== 下部底盘 chassis 挂在 gimbal_yaw 下 =====
        原点位于底盘几何中心 / 原 yaw 电机底座高度（CAD z=0.049 m，四轮严格对称 ±0.16723 m）
-       axis=(0,0,-1)：关节角 q > 0 表示大 Yaw (gimbal_link) 相对底盘逆时针(向左)转 +q rad -->
-  <link name="chassis_link">
+       axis=(0,0,-1)：关节角 q > 0 表示大 Yaw (gimbal_yaw) 相对底盘逆时针(向左)转 +q rad -->
+  <link name="chassis">
     <xacro:box_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.091" x="0.50" y="0.50" z="0.16"/>
     <visual>
       <origin xyz="-0.00016203 -0.0017341 -0.049" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/base_link.STL"/></geometry>
-      <material name="chassis_link_mat"><color rgba="1 1 1 1"/></material>
+      <material name="chassis_mat"><color rgba="1 1 1 1"/></material>
     </visual>
   </link>
-  <gazebo reference="chassis_link">
+  <gazebo reference="chassis">
     <mu1>${wheel_mu}</mu1>
     <mu2>${wheel_mu}</mu2>
   </gazebo>
   <joint name="chassis_joint" type="continuous">
     <origin xyz="0 0 -0.096" rpy="0 0 0"/>
-    <parent link="gimbal_link"/>
-    <child link="chassis_link"/>
+    <parent link="gimbal_yaw"/>
+    <child link="chassis"/>
     <axis xyz="0 0 -1"/>
     <limit effort="50" velocity="20"/>
   </joint>
 
-  <!-- ===== 四轮：fixed 挂在 chassis_link 下，在 /tf_static 中暴露完整四轮 TF ===== -->
+  <!-- ===== 四轮：fixed 挂在 chassis 下，在 /tf_static 中暴露完整四轮 TF ===== -->
   <link name="L1_Link">
     <xacro:wheel_body xyz="0 0 -0.025"/>
     <visual>
@@ -92,7 +92,7 @@
   </gazebo>
   <joint name="L1_JOINT" type="fixed">
     <origin xyz="-0.16723203 0.1672259 0.04835" rpy="2.3562 -1.5708 0"/>
-    <parent link="chassis_link"/>
+    <parent link="chassis"/>
     <child link="L1_Link"/>
   </joint>
   <link name="L2_Link">
@@ -109,7 +109,7 @@
   </gazebo>
   <joint name="L2_JOINT" type="fixed">
     <origin xyz="0.16722797 0.1672259 0.04835" rpy="0.7854 1.5708 0"/>
-    <parent link="chassis_link"/>
+    <parent link="chassis"/>
     <child link="L2_Link"/>
   </joint>
   <link name="L3_Link">
@@ -126,7 +126,7 @@
   </gazebo>
   <joint name="L3_JOINT" type="fixed">
     <origin xyz="0.16722797 -0.1672341 0.04835" rpy="0.7854 1.5708 0"/>
-    <parent link="chassis_link"/>
+    <parent link="chassis"/>
     <child link="L3_Link"/>
   </joint>
   <link name="L4_Link">
@@ -143,11 +143,11 @@
   </gazebo>
   <joint name="L4_JOINT" type="fixed">
     <origin xyz="-0.16723075 -0.16723074 0.04835" rpy="2.35619449019234 -1.5707963267949 0"/>
-    <parent link="chassis_link"/>
+    <parent link="chassis"/>
     <child link="L4_Link"/>
   </joint>
 
-  <!-- ===== 云台折叠机构（1/2/3_Link 挂在大 Yaw gimbal_link 上） ===== -->
+  <!-- ===== 云台折叠机构（1/2/3_Link 挂在大 Yaw gimbal_yaw 上） ===== -->
   <link name="2_Link">
     <xacro:box_body m="${gimbal2_mass}" xyz="0.034 0.047 0.013" x="0.131" y="0.156" z="0.056"/>
     <visual>
@@ -158,7 +158,7 @@
   </link>
   <joint name="2_joint" type="revolute">
     <origin xyz="0.148172 -0.000134 0.01685" rpy="0 0 ${gimbal_yaw_zero}"/>
-    <parent link="gimbal_link"/>
+    <parent link="gimbal_yaw"/>
     <child link="2_Link"/>
     <axis xyz="0 0 1"/>
     <limit lower="${-pi}" upper="${pi}" effort="50" velocity="5"/>

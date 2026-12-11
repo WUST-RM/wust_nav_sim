@@ -15,8 +15,8 @@ lidar:
   min_range: 0.45                           # m，最小有效测距（小于此距离的点云直接滤除，消除车体近距自击）
   max_range: 40.0                           # m，最大有效测距
   self_filter_enabled: true                 # 是否启用自车包围盒后过滤（进一步剔除底盘/云台遮挡点云）
-  self_filter_min: [-0.42, -0.42, -0.106]   # gimbal_link (大 Yaw 根系) 平整系下裁剪盒 min [x, y, z] (m)
-  self_filter_max: [ 0.42,  0.42,  0.454]   # gimbal_link (大 Yaw 根系) 平整系下裁剪盒 max [x, y, z] (m)
-  # 雷达相对 gimbal_link (大 Yaw) 的安装位姿（与 urdf/lidar.xacro 保持一致，供自车盒过滤换算）
+  self_filter_min: [-0.42, -0.42, -0.106]   # gimbal_yaw (大 Yaw 根系) 平整系下裁剪盒 min [x, y, z] (m)
+  self_filter_max: [ 0.42,  0.42,  0.454]   # gimbal_yaw (大 Yaw 根系) 平整系下裁剪盒 max [x, y, z] (m)
+  # 雷达相对 gimbal_yaw (大 Yaw) 的安装位姿（与 urdf/lidar.xacro 保持一致，供自车盒过滤换算）
   lidar_in_body_xyz: [0.121838, -0.123734, 0.105]
   lidar_in_body_rpy: [0.67, 0.0, 0.78]

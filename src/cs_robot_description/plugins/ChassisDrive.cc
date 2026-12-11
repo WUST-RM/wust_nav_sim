@@ -152,7 +152,7 @@ public:
     const double heading = std::atan2(fwd.Y(), fwd.X());
     const double ch = std::cos(heading), sh = std::sin(heading);
 
-    // gimbal_link 为大 Yaw 根节点，chassis_joint (axis=-Z) 满足 w_gimbal - w_chassis = dq_joint，
+    // gimbal_yaw 为大 Yaw 根节点，chassis_joint (axis=-Z) 满足 w_gimbal - w_chassis = dq_joint，
     // 因此施加到根节点的角速度 = w_chassis_cmd + dq_joint_cmd，才能让按 J/L 或 K 时底盘稳稳停在原地、只转大 Yaw
     double dqCmd = 0.0;
     double dqMeas = 0.0;
@@ -182,7 +182,7 @@ public:
     if (maxAngAcc_ > 0) dv.Z() = std::clamp(dv.Z(), -maxAngAcc_ * dt, maxAngAcc_ * dt);
     state_ += dv;
 
-    // 5. 在“水平航向系”里施加指令：vx/vy 沿大 Yaw (gimbal_link) 水平面，wWorld.Z = w_chassis + dq_joint。
+    // 5. 在“水平航向系”里施加指令：vx/vy 沿大 Yaw (gimbal_yaw) 水平面，wWorld.Z = w_chassis + dq_joint。
     math::Vector3d vWorld = linC->Data();
     math::Vector3d wWorld = angC->Data();
     vWorld.X() = ch * state_.X() - sh * state_.Y();
