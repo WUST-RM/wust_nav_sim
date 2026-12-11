@@ -81,6 +81,7 @@ def _build_actions(context):
     sensor_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
+        name='sim_bridge',
         arguments=[
             '/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
             '/gimbal_yaw@std_msgs/msg/Float64]ignition.msgs.Double',
@@ -92,11 +93,22 @@ def _build_actions(context):
         output='screen',
     )
 
+    lidar_cfg = sim_config.get('lidar', {}) or {}
+    sim_livox_params = {
+        'use_sim_time': True,
+        'min_range': float(lidar_cfg.get('min_range', 0.45)),
+        'max_range': float(lidar_cfg.get('max_range', 40.0)),
+        'self_filter_enabled': bool(lidar_cfg.get('self_filter_enabled', True)),
+    }
+    for key in ('self_filter_min', 'self_filter_max', 'lidar_in_body_xyz', 'lidar_in_body_rpy'):
+        if key in lidar_cfg:
+            sim_livox_params[key] = [float(v) for v in lidar_cfg[key]]
+
     sim_livox = Node(
         package='cs_robot_description',
         executable='sim_livox',
         name='sim_livox',
-        parameters=[{'use_sim_time': True}],
+        parameters=[sim_livox_params],
         output='screen',
     )
 

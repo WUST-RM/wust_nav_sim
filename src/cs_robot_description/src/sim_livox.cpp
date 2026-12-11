@@ -46,8 +46,22 @@ public:
     frame_rate_ = declare_parameter<double>("frame_rate", 10.0);
     fov_v_min_rad_ = declare_parameter<double>("fov_v_min_deg", -7.0) * M_PI / 180.0;
     fov_v_max_rad_ = declare_parameter<double>("fov_v_max_deg", 52.0) * M_PI / 180.0;
-    min_range_ = declare_parameter<double>("min_range", 0.1);
+    min_range_ = declare_parameter<double>("min_range", 0.45);
     max_range_ = declare_parameter<double>("max_range", 40.0);
+    self_filter_enabled_ = declare_parameter<bool>("self_filter_enabled", true);
+    self_filter_min_ = declare_parameter<std::vector<double>>("self_filter_min", {-0.42, -0.42, -0.01});
+    self_filter_max_ = declare_parameter<std::vector<double>>("self_filter_max", {0.42, 0.42, 0.55});
+    const auto lidar_xyz = declare_parameter<std::vector<double>>(
+      "lidar_in_body_xyz", {0.121838, -0.123734, 0.201});
+    const auto lidar_rpy = declare_parameter<std::vector<double>>(
+      "lidar_in_body_rpy", {0.67, 0.0, 0.78});
+    if (self_filter_min_.size() != 3 || self_filter_max_.size() != 3 ||
+        lidar_xyz.size() != 3 || lidar_rpy.size() != 3) {
+      self_filter_enabled_ = false;
+      RCLCPP_WARN(get_logger(), "self_filter / lidar_in_body 参数长度不为 3，已关闭自车盒过滤");
+    } else {
+      initBodyTransform(lidar_xyz, lidar_rpy);
+    }
     range_noise_std_ = declare_parameter<double>("range_noise_std", 0.02);
     near_range_noise_std_ = declare_parameter<double>("near_range_noise_std", 0.03);
     angle_noise_rad_ = declare_parameter<double>("angle_noise_deg", 0.10) * M_PI / 180.0;
@@ -69,15 +83,40 @@ public:
 
     RCLCPP_INFO(
       get_logger(),
-      "Mid-360 仿真启动: %s -> %s [%s], mode=%s, %d pts/s @ %.1f Hz, FOV=360°×[%.1f°, %.1f°], "
-      "noise=(%.3fm, %.2f°), IMU %s -> %s [%s]",
+      "Mid-360 仿真启动: %s -> %s [%s], mode=%s, %d pts/s @ %.1f Hz, range=[%.2f, %.1f]m, "
+      "self_filter=%s, IMU %s -> %s [%s]",
       in_cloud.c_str(), out_cloud.c_str(), lidar_frame_.c_str(), scan_mode_.c_str(),
-      point_rate_, frame_rate_, fov_v_min_rad_ * 180.0 / M_PI, fov_v_max_rad_ * 180.0 / M_PI,
-      range_noise_std_, angle_noise_rad_ * 180.0 / M_PI,
+      point_rate_, frame_rate_, min_range_, max_range_,
+      self_filter_enabled_ ? "ON" : "OFF",
       in_imu.c_str(), out_imu.c_str(), imu_frame_.c_str());
   }
 
 private:
+  void initBodyTransform(const std::vector<double> & xyz, const std::vector<double> & rpy)
+  {
+    const double cr = std::cos(rpy[0]), sr = std::sin(rpy[0]);
+    const double cp = std::cos(rpy[1]), sp = std::sin(rpy[1]);
+    const double cy = std::cos(rpy[2]), sy = std::sin(rpy[2]);
+    // URDF R = Rz(yaw) * Ry(pitch) * Rx(roll)
+    R_bl_[0] = cy * cp;  R_bl_[1] = cy * sp * sr - sy * cr;  R_bl_[2] = cy * sp * cr + sy * sr;
+    R_bl_[3] = sy * cp;  R_bl_[4] = sy * sp * sr + cy * cr;  R_bl_[5] = sy * sp * cr - cy * sr;
+    R_bl_[6] = -sp;      R_bl_[7] = cp * sr;                 R_bl_[8] = cp * cr;
+    // gpu_lidar 光学中心在 livox_frame +Z 方向 0.03 m 处
+    t_bl_[0] = xyz[0] + R_bl_[2] * 0.03;
+    t_bl_[1] = xyz[1] + R_bl_[5] * 0.03;
+    t_bl_[2] = xyz[2] + R_bl_[8] * 0.03;
+  }
+
+  bool isSelfPoint(double x, double y, double z) const
+  {
+    if (!self_filter_enabled_) return false;
+    const double bx = t_bl_[0] + R_bl_[0] * x + R_bl_[1] * y + R_bl_[2] * z;
+    const double by = t_bl_[1] + R_bl_[3] * x + R_bl_[4] * y + R_bl_[5] * z;
+    const double bz = t_bl_[2] + R_bl_[6] * x + R_bl_[7] * y + R_bl_[8] * z;
+    return (bx >= self_filter_min_[0] && bx <= self_filter_max_[0] &&
+            by >= self_filter_min_[1] && by <= self_filter_max_[1] &&
+            bz >= self_filter_min_[2] && bz <= self_filter_max_[2]);
+  }
   static int offsetOf(const sensor_msgs::msg::PointCloud2 & m, const char * name)
   {
     for (const auto & f : m.fields) {
@@ -145,6 +184,7 @@ private:
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) continue;
         const double r2 = static_cast<double>(x) * x + static_cast<double>(y) * y + static_cast<double>(z) * z;
         if (r2 < min_r2 || r2 > max_r2) continue;
+        if (isSelfPoint(x, y, z)) continue;
         const double r = std::sqrt(r2);
         double az = std::atan2(y, x);
         if (az < 0.0) az += 2.0 * M_PI;
@@ -185,6 +225,7 @@ private:
       const double xy2 = static_cast<double>(x) * x + static_cast<double>(y) * y;
       const double r2 = xy2 + static_cast<double>(z) * z;
       if (r2 < min_r2 || r2 > max_r2) continue;
+      if (isSelfPoint(x, y, z)) continue;
 
       const double r = std::sqrt(r2);
       double az = std::atan2(static_cast<double>(y), static_cast<double>(x));
@@ -259,6 +300,7 @@ private:
       const float x = static_cast<float>(r_noisy * cos_el * std::cos(az_noisy));
       const float y = static_cast<float>(r_noisy * cos_el * std::sin(az_noisy));
       const float z = static_cast<float>(r_noisy * std::sin(el_noisy));
+      if (isSelfPoint(x, y, z)) continue;
       const float intensity = computeIntensity(r_noisy, 0.0f);
       const double ts = t0 + scan_period_ * frac;
 
@@ -292,7 +334,12 @@ private:
   double frame_rate_{10.0};
   double fov_v_min_rad_{-7.0 * M_PI / 180.0};
   double fov_v_max_rad_{52.0 * M_PI / 180.0};
-  double min_range_{0.1}, max_range_{40.0};
+  double min_range_{0.45}, max_range_{40.0};
+  bool self_filter_enabled_{true};
+  std::vector<double> self_filter_min_{-0.42, -0.42, -0.01};
+  std::vector<double> self_filter_max_{0.42, 0.42, 0.55};
+  double R_bl_[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
+  double t_bl_[3]{0, 0, 0};
   double range_noise_std_{0.02}, near_range_noise_std_{0.03}, angle_noise_rad_{0.10 * M_PI / 180.0};
   int grid_h_{720}, grid_v_{96};
   double scan_period_{0.0}, acc_scale_{9.81};

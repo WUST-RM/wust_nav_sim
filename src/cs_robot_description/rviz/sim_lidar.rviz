@@ -54,7 +54,8 @@ Visualization Manager:
           Value: true
         livox_frame:
           Value: true
-      Marker Scale: 0.25
+      Marker Alpha: 1
+      Marker Scale: 0.45
       Name: TF
       Show Arrows: true
       Show Axes: true
@@ -106,14 +107,14 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 12.0
+      Distance: 3.5
       Focal Point:
         X: 0.0
         Y: 0.0
-        Z: 0.5
+        Z: 0.25
       Name: Current View
-      Pitch: 0.65
-      Yaw: 0.8
+      Pitch: 0.55
+      Yaw: 0.75
 Window Geometry:
   Height: 950
   Width: 1400
