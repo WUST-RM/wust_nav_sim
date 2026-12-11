@@ -11,6 +11,7 @@ from launch.actions import (
     OpaqueFunction,
     RegisterEventHandler,
     SetEnvironmentVariable,
+    TimerAction,
 )
 from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnShutdown
@@ -86,17 +87,34 @@ def _build_actions(context):
 
     gui = LaunchConfiguration('gui').perform(context).lower() == 'true'
     run = LaunchConfiguration('run').perform(context).lower() == 'true'
+    gui_delay = float(LaunchConfiguration('gui_delay').perform(context))
     run_flag = ' -r' if run else ''
     gz_sim_launch = os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')
 
-    gz_args = (f'{world_sdf} --gui-config {ign_config}{run_flag}') if gui else (f'{world_sdf} -s{run_flag}')
-    gazebo = IncludeLaunchDescription(
+    # 先独立启动 Gazebo server (-s)，等大场地网格加载并发布 /world/default/scene/info 后再拉起 GUI (-g)，
+    # 彻底消除 MinimalScene / GzSceneManager 抢跑导致的偶发空场景/黑屏；任意一方退出即联动清理整个仿真。
+    gazebo_server = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(gz_sim_launch),
         launch_arguments={
             'gz_version': '6',
-            'gz_args': gz_args,
+            'gz_args': f'{world_sdf} -s{run_flag}',
+            'on_exit_shutdown': 'true',
         }.items(),
     )
+
+    gazebo_gui = TimerAction(
+        period=gui_delay,
+        actions=[
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(gz_sim_launch),
+                launch_arguments={
+                    'gz_version': '6',
+                    'gz_args': f'-g --gui-config {ign_config}',
+                    'on_exit_shutdown': 'true',
+                }.items(),
+            )
+        ],
+    ) if gui else None
 
     clock_bridge = Node(
         package='ros_gz_bridge',
@@ -107,17 +125,18 @@ def _build_actions(context):
     )
 
     # ign 的 ruby 外壳收到 SIGINT 后，ign gazebo server / gui 子进程会改写 argv[0]（不再含 world_sdf）且经常不退出，
-    # 残留下来会和下次启动冲突。退出时先按 world_sdf 找到外壳 PID，再连同其全部子进程一起先 TERM、3 s 后 KILL。
+    # 残留下来会和下次启动冲突。退出时同时按 world_sdf 与 ign_config 找到 server/gui 外壳 PID，连同全部子进程一起先 TERM、3 s 后 KILL。
     def _kill_gazebo(_ctx):
-        pattern = 'gazebo ' + world_sdf
-        res = subprocess.run(['pgrep', '-f', pattern], capture_output=True, text=True, check=False)
-        parents = [p.strip() for p in res.stdout.splitlines() if p.strip().isdigit()]
-        targets = set(parents)
-        for pid in parents:
-            ch = subprocess.run(['pgrep', '-P', pid], capture_output=True, text=True, check=False)
-            for c in ch.stdout.splitlines():
-                if c.strip().isdigit():
-                    targets.add(c.strip())
+        targets = set()
+        for pattern in ('gazebo ' + world_sdf, '--gui-config ' + ign_config):
+            res = subprocess.run(['pgrep', '-f', pattern], capture_output=True, text=True, check=False)
+            parents = [p.strip() for p in res.stdout.splitlines() if p.strip().isdigit()]
+            targets.update(parents)
+            for pid in parents:
+                ch = subprocess.run(['pgrep', '-P', pid], capture_output=True, text=True, check=False)
+                for c in ch.stdout.splitlines():
+                    if c.strip().isdigit():
+                        targets.add(c.strip())
         if not targets:
             return []
         for sig in ('-TERM', '-KILL'):
@@ -135,7 +154,7 @@ def _build_actions(context):
         OnShutdown(on_shutdown=[OpaqueFunction(function=_kill_gazebo)])
     )
 
-    return [
+    actions = [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 os.path.join(pkg_share, 'launch', 'rendering.launch.py')
@@ -149,15 +168,20 @@ def _build_actions(context):
         set_resource_path,
         set_gz_resource_path,
         set_plugin_path,
-        gazebo,
+        gazebo_server,
         clock_bridge,
     ]
+    if gazebo_gui is not None:
+        actions.append(gazebo_gui)
+    return actions
 
 
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('gui', default_value='true'),
         DeclareLaunchArgument('run', default_value='false'),
+        DeclareLaunchArgument('gui_delay', default_value='2.5',
+                              description='等待 Gazebo server 加载世界后再启动 GUI 的延迟（秒），避免空视口竞态'),
         DeclareLaunchArgument('world', default_value='',
                               description='覆盖 sim.yaml 的世界名，如 rmuc_2027_world / rmul_2027_world'),
         DeclareLaunchArgument('render_backend', default_value='auto',
