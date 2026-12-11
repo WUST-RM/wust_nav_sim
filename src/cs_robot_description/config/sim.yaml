@@ -4,10 +4,10 @@ world: rmuc_2027_world
 robot:
   name: rm92   # 也是 Ignition 模型名；不能含 '.'，否则 cmd_vel 话题无法桥接到 ROS
   # rmuc_2027_world 出生点：红方基地前方开阔平地（地面 z≈0.21 m，面朝 +X 场地中央）
-  # 切回 rmul_2027_world 时请改回: x_pose: "5.2", y_pose: "6.5", z_pose: "0.3", yaw: "0.0"
+  # 切回 rmul_2027_world 时请改回: x_pose: "5.2", y_pose: "6.5", z_pose: "0.4", yaw: "0.0"
   x_pose: "4.5"
   y_pose: "8.0"
-  z_pose: "0.45"
+  z_pose: "0.55"
   yaw: "0.0"
 
 # Mid-360 点云后过滤配置（由 sim_livox 读取）
@@ -15,8 +15,8 @@ lidar:
   min_range: 0.45                           # m，最小有效测距（小于此距离的点云直接滤除，消除车体近距自击）
   max_range: 40.0                           # m，最大有效测距
   self_filter_enabled: true                 # 是否启用自车包围盒后过滤（进一步剔除底盘/云台遮挡点云）
-  self_filter_min: [-0.42, -0.42, -0.01]    # base_link (大 Yaw) 平整系下裁剪盒 min [x, y, z] (m)
-  self_filter_max: [ 0.42,  0.42,  0.55]    # base_link (大 Yaw) 平整系下裁剪盒 max [x, y, z] (m)
-  # 雷达相对 base_link (大 Yaw) 的安装位姿（与 urdf/lidar.xacro 保持一致，供自车盒过滤换算）
-  lidar_in_body_xyz: [0.121838, -0.123734, 0.201]
+  self_filter_min: [-0.42, -0.42, -0.106]   # gimbal_link (大 Yaw 根系) 平整系下裁剪盒 min [x, y, z] (m)
+  self_filter_max: [ 0.42,  0.42,  0.454]   # gimbal_link (大 Yaw 根系) 平整系下裁剪盒 max [x, y, z] (m)
+  # 雷达相对 gimbal_link (大 Yaw) 的安装位姿（与 urdf/lidar.xacro 保持一致，供自车盒过滤换算）
+  lidar_in_body_xyz: [0.121838, -0.123734, 0.105]
   lidar_in_body_rpy: [0.67, 0.0, 0.78]

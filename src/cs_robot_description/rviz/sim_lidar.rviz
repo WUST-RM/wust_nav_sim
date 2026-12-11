@@ -46,11 +46,9 @@ Visualization Manager:
           Value: true
         L4_Link:
           Value: true
-        base_link:
-          Value: true
         chassis_link:
           Value: true
-        gimbal_yaw:
+        gimbal_link:
           Value: true
         livox_frame:
           Value: true
@@ -61,17 +59,16 @@ Visualization Manager:
       Show Axes: true
       Show Names: true
       Tree:
-        base_link:
+        gimbal_link:
+          2_Link:
+            1_Link:
+              3_Link: {}
           chassis_link:
             L1_Link: {}
             L2_Link: {}
             L3_Link: {}
             L4_Link: {}
-          gimbal_yaw:
-            2_Link:
-              1_Link:
-                3_Link: {}
-            livox_frame: {}
+          livox_frame: {}
       Update Interval: 0
       Value: true
     - Class: rviz_default_plugins/PointCloud2
@@ -97,7 +94,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 38; 38; 42
-    Fixed Frame: base_link
+    Fixed Frame: gimbal_link
     Frame Rate: 60
   Name: root
   Tools:

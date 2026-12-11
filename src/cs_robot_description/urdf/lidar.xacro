@@ -1,11 +1,11 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Mid-360 拍平为单一 livox_frame（点云与 IMU 共用），直接固定在大 Yaw 根节点 base_link 上。
+  <!-- Mid-360 拍平为单一 livox_frame（点云与 IMU 共用），直接固定在大 Yaw 根节点 gimbal_link 上。
        KinematicImu 直接复用相同的 mid360_xyz / mid360_rpy，无需任何坐标换算。 -->
   <xacro:property name="mid360_x"     value="0.121838"/>
   <xacro:property name="mid360_y"     value="-0.123734"/>
-  <xacro:property name="mid360_z"     value="0.201"/>
+  <xacro:property name="mid360_z"     value="0.105"/>
   <xacro:property name="mid360_roll"  value="0.67"/>
   <xacro:property name="mid360_pitch" value="0.0"/>
   <xacro:property name="mid360_yaw"   value="0.78"/>
@@ -28,7 +28,7 @@
   </link>
 
   <joint name="livox_joint" type="fixed">
-    <parent link="gimbal_yaw"/>
+    <parent link="gimbal_link"/>
     <child link="livox_frame"/>
     <origin xyz="${mid360_xyz}" rpy="${mid360_rpy}"/>
   </joint>

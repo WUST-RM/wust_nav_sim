@@ -20,8 +20,8 @@
   </gazebo>
 
   <!-- 全向底盘：cs_gz_plugins/ChassisDrive
-       根节点 base_link 即大 Yaw，vx/vy 天然沿大 Yaw 朝向；
-       角速度按 w_base = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
+       根节点 gimbal_link 即大 Yaw，vx/vy 天然沿大 Yaw 朝向；
+       角速度按 w_gimbal = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
   <xacro:property name="chassis_max_linear_vel"  value="0.0"/>  <!-- m/s，0 = 不限 -->
   <xacro:property name="chassis_max_angular_vel" value="0.0"/>  <!-- rad/s -->
   <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，防止速度瞬变导致 IMU 尖峰 -->
@@ -31,7 +31,7 @@
   <xacro:property name="chassis_max_tilt"        value="0.5"/>  <!-- rad，防侧翻阈值 -->
   <gazebo>
     <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
-      <chassis_link>base_link</chassis_link>
+      <chassis_link>gimbal_link</chassis_link>
       <yaw_joint>chassis_joint</yaw_joint>
       <topic>/cmd_vel</topic>
       <max_linear_vel>${chassis_max_linear_vel}</max_linear_vel>
@@ -46,10 +46,10 @@
     </plugin>
   </gazebo>
 
-  <!-- Mid-360 运动学 IMU：直接挂载在 base_link (大 Yaw)，与 livox_frame 刚体位姿完全一致 -->
+  <!-- Mid-360 运动学 IMU：直接挂载在 gimbal_link (大 Yaw)，与 livox_frame 刚体位姿完全一致 -->
   <gazebo>
     <plugin filename="KinematicImu" name="cs_gz_plugins::KinematicImu">
-      <link>base_link</link>
+      <link>gimbal_link</link>
       <imu_pose>${mid360_xyz} ${mid360_rpy}</imu_pose>
       <topic>/_sim/imu_raw</topic>
       <frame_id>livox_frame</frame_id>
