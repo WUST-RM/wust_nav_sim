@@ -21,7 +21,6 @@
 wust_nav_sim/
 ├── build.sh                     # 一键编译脚本（自动隔离 conda 环境）
 └── src/
-    ├── cs_sim_interfaces/       # 仿真与模拟 MCU 通信消息/服务定义
     └── cs_robot_description/    # 独立仿真包（URDF/Xacro、赛场模型、Gazebo 插件、节点、Launch、RViz）
 ```
 
