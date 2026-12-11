@@ -34,12 +34,12 @@ class SimLivox : public rclcpp::Node
 public:
   SimLivox() : Node("sim_livox"), rng_(42)
   {
-    const auto in_cloud = declare_parameter<std::string>("input_lidar_topic", "/lidar/points");
-    const auto in_imu = declare_parameter<std::string>("input_imu_topic", "/imu/mid360");
+    const auto in_cloud = declare_parameter<std::string>("input_lidar_topic", "/_sim/lidar/points");
+    const auto in_imu = declare_parameter<std::string>("input_imu_topic", "/_sim/imu_raw");
     const auto out_cloud = declare_parameter<std::string>("lidar_topic", "/livox/lidar");
     const auto out_imu = declare_parameter<std::string>("imu_topic", "/livox/imu");
     lidar_frame_ = declare_parameter<std::string>("lidar_frame", "livox_frame");
-    imu_frame_ = declare_parameter<std::string>("imu_frame", "imu_frame");
+    imu_frame_ = declare_parameter<std::string>("imu_frame", "livox_frame");
 
     scan_mode_ = declare_parameter<std::string>("scan_mode", "non_repetitive");
     point_rate_ = declare_parameter<int>("point_rate", 200000);

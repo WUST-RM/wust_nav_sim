@@ -1,6 +1,6 @@
 # WUST Nav Sim (`wust_nav_sim`)
 
-基于 **ROS 2 Humble + Ignition Gazebo Fortress (gz-sim 6)** 的 RoboMaster 哨兵机器人独立仿真环境，**零第三方仿真包依赖**——内置底盘驱动、刚体运动学 IMU、弹丸发射等 Gazebo 插件，多赛季赛场模型，高保真 Livox Mid-360 非重复花瓣点云仿真，以及支持小陀螺与缩头变形互锁的模拟下位机 MCU 节点。
+基于 **ROS 2 Humble + Ignition Gazebo Fortress (gz-sim 6)** 的 RoboMaster 哨兵机器人独立纯仿真环境，**零第三方仿真包与 `ros2_control` 依赖**——内置底盘驱动 (`ChassisDrive`)、云台大 Yaw/折叠控制 (`GimbalDrive`) 与刚体运动学 IMU (`KinematicImu`) 三个原生 Gazebo 插件、多赛季赛场模型，以及高保真 Livox Mid-360 非重复花瓣点云仿真 (`sim_livox`)。
 
 ## 致谢与参考
 
@@ -9,11 +9,11 @@
 - **SMBU PolarBear Robotics Team** — [`pb2025_robot_description`](https://github.com/SMBU-PolarBear-Robotics-Team/pb2025_robot_description)（哨兵 URDF/Xacro 与仿真工程参考）
 - **SMBU PolarBear Robotics Team** — [`rmu_gazebo_simulator`](https://github.com/SMBU-PolarBear-Robotics-Team/rmu_gazebo_simulator)（核心历史赛场与 Gazebo 仿真基础设施）
 
-## 核心特性与改进
+## 核心特性
 
-- **模拟下位机 MCU 上下行闭环 (`sim_mcu_node`)**：对齐实车电控通信语义，提供 100 Hz 大 Yaw/云台/底盘状态上行与速度/小陀螺/缩头指令下行；支持抬头态常驻小陀螺 + 大 Yaw 反向稳像巡扫，以及完整的「停车停稳 → 大 Yaw 归零对齐 → 折叠变形 → 锁死过洞 → 展开恢复」五状态互锁机。
-- **高保真 Livox Mid-360 3D 仿真 (`sim_livox`)**：弥补传统 Gazebo 单平面/均匀线束扫描与真机差异大的不足，基于 GPU 稠密球面深度图重采样出与真机驱动同构的 **360° × [-7°, +52°] 非重复花瓣点云**（200,000 pts/s @ 10 Hz，含测距/角度噪声与近距盲区），并配套 200 Hz 刚体运动学 IMU（避免直接设速度引起的加速度尖峰导致 LIO 发散）。
-- **可变形缩头哨兵模型 (`RM_9.2`)**：导入全新四连杆缩头机器人 URDF/Xacro 定义与关节控制器，用于在仿真中完整复现导航过洞、低矮通行区等场景下的车身变形与状态切换环节。
+- **极简原生 Gazebo 驱动 (`ChassisDrive` + `GimbalDrive`)**：彻底移除 `gz_ros2_control` 与模拟下位机冗余节点，对外仅暴露 `/cmd_vel`（沿大 Yaw 朝向移动）、`/gimbal_yaw`（自动走最短路径）与 `/fold`（云台折叠/展开），`/joint_states` 100 Hz 直驱全局单根 `base_link` TF 树。
+- **高保真 Livox Mid-360 3D 仿真 (`sim_livox`)**：单雷达固定在大 Yaw (`gimbal_yaw_link -> livox_frame`)，基于 GPU 稠密球面深度图重采样出 **360° × [-7°, +52°] 非重复花瓣点云**（200,000 pts/s @ 10 Hz）并配套 200 Hz 刚体运动学 IMU。
+- **可变形缩头哨兵模型 (`RM_9.2`)**：四连杆缩头机构支持仿真中一键折叠/展开变形。
 
 ## 目录结构
 
@@ -73,12 +73,6 @@ ros2 launch cs_robot_description sim.launch.py gui:=false rviz:=false
 
 # 切换至 RMUL 2027 场地与对应出生点
 ros2 launch cs_robot_description sim.launch.py world:=rmul_2027_world x_pose:=5.2 y_pose:=6.5 z_pose:=0.3
-
-# 临时覆盖底盘小陀螺与大 Yaw 巡扫角速度（默认读取 config/sim_mcu.yaml）
-ros2 launch cs_robot_description sim.launch.py chassis_spin_wz:=3.5 big_yaw_patrol_wz:=-0.8
-
-# 关闭模拟 MCU，切回简易关节控制器
-ros2 launch cs_robot_description sim.launch.py mcu_sim:=false
 ```
 
 > **内置赛场地图**（可通过 `world:=<name>` 切换）：`rmuc_2027_world`（默认）、`rmul_2027_world`、`rmul_2027_venue_world`、`rmuc_2025_world`、`rmul_2025_world`、`rmuc_2024_world`、`rmul_2024_world`、`empty_world`。
@@ -106,11 +100,11 @@ ros2 launch cs_robot_description teleop.launch.py
 
 | 按键 | 功能 |
 | --- | --- |
-| `w` / `s` / `a` / `d` | 大 Yaw 坐标系下前后左右平移 |
-| `q` / `e` | 左右转向 |
+| `w` / `s` / `a` / `d` | 大 Yaw 坐标系下前后左右平移（`/cmd_vel`） |
+| `q` / `e` | 底盘左右转向（`/cmd_vel`） |
+| `j` / `l` / `k` | 大 Yaw 左转 / 右转 / 回零对齐车头（`/gimbal_yaw`） |
+| `f` | 触发「停稳 → 归零 → 缩头」/ 恢复展开（`/fold`） |
 | `Space` / `x` | 急停 |
-| `f` | 触发「停稳 → 归零 → 缩头」/ 恢复展开 |
-| `p` | 发射 17 mm 弹丸 |
 | `+` / `-` | 调节线速度 |
 | `[` / `]` | 调节角速度 |
 
@@ -119,21 +113,23 @@ ros2 launch cs_robot_description teleop.launch.py
 | 方向 | 话题 | 消息类型 | 说明 |
 | --- | --- | --- | --- |
 | 传感上行 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Mid-360 3D 非重复花瓣点云（10 Hz，frame=`livox_frame`，`SensorDataQoS`） |
-| 传感上行 | `/livox/imu` | `sensor_msgs/msg/Imu` | 200 Hz 刚体运动学 IMU（加速度单位 `g`，frame=`imu_frame`） |
-| 传感上行 | `/rm92/front_industrial_camera/image` | `sensor_msgs/msg/Image` | 云台前视工业相机（1280×720） |
-| 传感上行 | `/rm92/gimbal_imu` | `sensor_msgs/msg/Imu` | 200 Hz 云台姿态 IMU |
-| MCU 上行 | `/mcu/big_yaw_state` | `cs_sim_interfaces/msg/McuBigYawState` | 大 Yaw 偏角、世界航向、角速度、缩头状态与 FSM 阶段（100 Hz） |
-| MCU 上行 | `/mcu/gimbal_state` | `cs_sim_interfaces/msg/McuGimbalState` | 云台姿态/角速度、大 Yaw 系线速度、底盘实测 `chassis_wz`（100 Hz） |
-| MCU 下行 | `/mcu/nav_cmd` | `cs_sim_interfaces/msg/McuNavCmd` | 大 Yaw 系 `(vx, vy, wz)` + 缩头目标 `target_little_yaw_state`（`0` 缩头 / `1` 抬头） |
-| MCU 下行 | `/mcu/spin_enable` | `std_msgs/msg/Bool` | 运行时动态开关底盘小陀螺 |
+| 传感上行 | `/livox/imu` | `sensor_msgs/msg/Imu` | 200 Hz 刚体运动学 IMU（加速度单位 `g`，frame=`livox_frame`） |
+| 坐标与关节 | `/tf` / `/tf_static` / `/joint_states` | 标准 TF / `JointState` | 根为 `base_link` 的单一完整 TF 树（含 `L1~L4_Link` 四轮、`0_Link`、`gimbal_yaw_link -> livox_frame` 与折叠连杆） |
+| 控制下行 | `/cmd_vel` | `geometry_msgs/msg/Twist` | 沿大 Yaw 朝向的底盘线速度 `(vx, vy)` 与底盘角速度 `wz` |
+| 控制下行 | `/gimbal_yaw` | `std_msgs/msg/Float64` | 大 Yaw (`0_joint`) 目标角 (rad)，自动走最短路径 |
+| 控制下行 | `/fold` | `std_msgs/msg/Bool` | 云台折叠 (`true`) / 展开 (`false`) |
 
-命令行测试一次「停稳 → 归零 → 缩头」与恢复抬头：
+### TF 树与 RViz2 配置
 
-```bash
-# 触发缩头
-ros2 topic pub --once /mcu/nav_cmd cs_sim_interfaces/msg/McuNavCmd "{vx: 0.0, vy: 0.0, wz: 0.0, target_little_yaw_state: 0}"
-# 恢复抬头展开
-ros2 topic pub --once /mcu/nav_cmd cs_sim_interfaces/msg/McuNavCmd "{vx: 0.0, vy: 0.0, wz: 0.0, target_little_yaw_state: 1}"
+- **RViz2 配置文件**：`src/cs_robot_description/rviz/sim_lidar.rviz`（`sim.launch.py` 默认加载，已预置 `Fixed Frame: base_link`、RobotModel、全部 TF 坐标轴与 `/livox/lidar` 3D 点云；也可单独执行 `rviz2 -d src/cs_robot_description/rviz/sim_lidar.rviz` 打开）。
+- **TF 树结构**（根为 `base_link`，可通过 `ros2 run rqt_tf_tree rqt_tf_tree` 查看）：
+
+```text
+base_link
+ ├── L1_Link / L2_Link / L3_Link / L4_Link   [static]
+ └── 0_Link                                  [dynamic]
+      ├── gimbal_yaw_link -> livox_frame     [static]
+      └── 2_Link -> 1_Link -> 3_Link         [dynamic]
 ```
 
 ## 常见问题排查
@@ -146,7 +142,7 @@ ros2 topic pub --once /mcu/nav_cmd cs_sim_interfaces/msg/McuNavCmd "{vx: 0.0, vy
 
 ## License
 
-采用 **BSD-3-Clause** 开源协议（内含基于 **Apache-2.0** 的 `ProjectileShooter` 插件，均保留原版权声明）。
+采用 **BSD-3-Clause** 开源协议。
 
 ## 维护说明
 

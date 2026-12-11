@@ -4,11 +4,9 @@ import subprocess
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable, TimerAction
-from launch.conditions import IfCondition, UnlessCondition
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, SetEnvironmentVariable
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
 
 
 def _build_actions(context):
@@ -34,8 +32,7 @@ def _build_actions(context):
     )
     robot_description = result.stdout
 
-    # 确保内置插件（<pkg_prefix>/lib）与 gz_ros2_control（/opt/ros/humble/lib）均在搜索路径内
-    plugin_paths = [os.path.join(pkg_prefix, 'lib'), '/opt/ros/humble/lib']
+    plugin_paths = [os.path.join(pkg_prefix, 'lib')]
     if os.environ.get('IGN_GAZEBO_SYSTEM_PLUGIN_PATH'):
         plugin_paths.append(os.environ['IGN_GAZEBO_SYSTEM_PLUGIN_PATH'])
     set_plugin_path = SetEnvironmentVariable(
@@ -54,24 +51,15 @@ def _build_actions(context):
         value=ign_partition,
     )
 
-    # robot_state_publisher 位于 /rm92 命名空间下，必须把 joint_states 重映射到根命名空间 /joint_states，
-    # 否则收不到 joint_state_broadcaster 的关节角，导致 base_link -> 0_Link -> livox_frame TF 断链、RViz2 点云无法显示
-    remappings = [
-        ('/tf', 'tf'),
-        ('/tf_static', 'tf_static'),
-        ('joint_states', '/joint_states'),
-    ]
-
+    # robot_state_publisher 运行在根命名空间，直接发布全局 /tf、/tf_static、/robot_description
     robot_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
-        namespace='rm92',
         parameters=[{
             'use_sim_time': True,
             'publish_frequency': 100.0,
             'robot_description': robot_description,
         }],
-        remappings=remappings,
         output='screen',
     )
 
@@ -89,90 +77,26 @@ def _build_actions(context):
         output='screen',
     )
 
-    rname = robot['name']
+    # 极简直通桥接：控制(/cmd_vel, /gimbal_yaw, /fold) + 关节状态(/joint_states) + 隐藏原始传感(/_sim/*)
     sensor_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
         arguments=[
-            '/imu/data@sensor_msgs/msg/Imu[ignition.msgs.IMU',
-            '/imu/mid360@sensor_msgs/msg/Imu[ignition.msgs.IMU',
-            '/lidar/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
-            f'/{rname}/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
-            f'/{rname}/kinematic_imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
-            f'/{rname}/odometry@nav_msgs/msg/Odometry[ignition.msgs.Odometry',
-            f'/{rname}/gimbal_imu@sensor_msgs/msg/Imu[ignition.msgs.IMU',
-            f'/{rname}/small_shooter/shoot@std_msgs/msg/Int32]ignition.msgs.Int32',
-            f'/{rname}/small_shooter/set_vel@std_msgs/msg/Float64]ignition.msgs.Double',
-            '/referee_system/shoot_info@std_msgs/msg/String[ignition.msgs.StringMsg',
-            '/referee_system/attack_info@std_msgs/msg/String[ignition.msgs.StringMsg',
-        ],
-        remappings=[
-            (f'/{rname}/odometry', f'/{rname}/chassis_odometry_gt'),
+            '/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
+            '/gimbal_yaw@std_msgs/msg/Float64]ignition.msgs.Double',
+            '/fold@std_msgs/msg/Bool]ignition.msgs.Boolean',
+            '/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
+            '/_sim/lidar/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
+            '/_sim/imu_raw@sensor_msgs/msg/Imu[ignition.msgs.IMU',
         ],
         output='screen',
-    )
-
-    activate_controllers = TimerAction(
-        period=3.0,
-        actions=[Node(
-            package='controller_manager',
-            executable='spawner',
-            arguments=['joint_state_broadcaster', 'gimbal_position_controller',
-                       'gimbal_yaw_controller',
-                       '--controller-manager', '/controller_manager',
-                       '--controller-manager-timeout', '30'],
-            output='screen',
-        )],
     )
 
     sim_livox = Node(
         package='cs_robot_description',
         executable='sim_livox',
         name='sim_livox',
-        parameters=[{'use_sim_time': True,
-                     'input_imu_topic': f"/{robot['name']}/kinematic_imu"}],
-        output='screen',
-    )
-
-    controller_joint = Node(
-        package='cs_robot_description',
-        executable='controller_joint',
-        name='controller_joint',
-        condition=UnlessCondition(LaunchConfiguration('mcu_sim')),
-        parameters=[
-            os.path.join(pkg_share, 'config', 'controller_joint.yaml'),
-            {
-                'robot_name': rname,
-                'chassis_cmd_vel_topic': f'/{rname}/cmd_vel',
-                'chassis_odom_topic': f'/{rname}/chassis_odometry_gt',
-            },
-        ],
-        output='screen',
-    )
-
-    mcu_overrides = {
-        'use_sim_time': True,
-        'robot_name': rname,
-    }
-    spin_enable_str = LaunchConfiguration('spin_enable').perform(context).strip()
-    if spin_enable_str:
-        mcu_overrides['spin_enabled'] = spin_enable_str.lower() in ('true', '1', 'yes', 'on')
-    chassis_spin_str = LaunchConfiguration('chassis_spin_wz').perform(context).strip()
-    if chassis_spin_str:
-        mcu_overrides['chassis_spin_wz'] = float(chassis_spin_str)
-    big_yaw_patrol_str = LaunchConfiguration('big_yaw_patrol_wz').perform(context).strip()
-    if big_yaw_patrol_str:
-        mcu_overrides['big_yaw_patrol_wz'] = float(big_yaw_patrol_str)
-
-    sim_mcu_node = Node(
-        package='cs_robot_description',
-        executable='sim_mcu_node',
-        name='sim_mcu_node',
-        condition=IfCondition(LaunchConfiguration('mcu_sim')),
-        parameters=[
-            os.path.join(pkg_share, 'config', 'sim_mcu.yaml'),
-            mcu_overrides,
-        ],
+        parameters=[{'use_sim_time': True}],
         output='screen',
     )
 
@@ -182,31 +106,12 @@ def _build_actions(context):
         robot_state_publisher,
         spawn_robot,
         sensor_bridge,
-        activate_controllers,
-        controller_joint,
-        sim_mcu_node,
         sim_livox,
     ]
 
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument(
-            'mcu_sim', default_value='true',
-            description='是否用 sim_mcu_node 替代 controller_joint（小陀螺 + 大 Yaw 巡扫 + 缩头归零互锁 + MCU 上行）',
-        ),
-        DeclareLaunchArgument(
-            'spin_enable', default_value='',
-            description='覆盖 sim_mcu.yaml 的 spin_enabled（留空读取配置文件）',
-        ),
-        DeclareLaunchArgument(
-            'chassis_spin_wz', default_value='',
-            description='覆盖 sim_mcu.yaml 的底盘小陀螺角速度 (rad/s，留空读取配置文件)',
-        ),
-        DeclareLaunchArgument(
-            'big_yaw_patrol_wz', default_value='',
-            description='覆盖 sim_mcu.yaml 的大 Yaw 世界系巡扫角速度 (rad/s，留空读取配置文件)',
-        ),
         DeclareLaunchArgument('x_pose', default_value='', description='覆盖 sim.yaml 出生点 x'),
         DeclareLaunchArgument('y_pose', default_value='', description='覆盖 sim.yaml 出生点 y'),
         DeclareLaunchArgument('z_pose', default_value='', description='覆盖 sim.yaml 出生点 z'),

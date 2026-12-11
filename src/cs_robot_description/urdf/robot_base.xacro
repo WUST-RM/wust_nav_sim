@@ -14,7 +14,7 @@
        CAD 零位下枪口朝 -155.36°（与折叠轴 -65.36° 垂直），所以补 +155.36° = 2.7116 rad -->
   <xacro:property name="gimbal_yaw_zero" value="2.7116"/>
   <xacro:property name="wheel_radius" value="0.076"/>
-  <xacro:property name="wheel_mu"     value="0.1"/>   <!-- 轮子摩擦，底盘由 MecanumDrive2 施力驱动，摩擦越小越不拖 -->
+  <xacro:property name="wheel_mu"     value="0.1"/>   <!-- 底盘由 ChassisDrive 直接设速驱动，低摩擦球面支撑不拖滞 -->
 
   <!-- 实心盒子：碰撞 + 由尺寸自动算惯量 -->
   <xacro:macro name="box_body" params="m xyz x y z">
@@ -41,6 +41,7 @@
       <geometry><sphere radius="${wheel_radius}"/></geometry>
     </collision>
   </xacro:macro>
+
   <link name="base_link">
     <xacro:box_body m="${chassis_mass}" xyz="0 0 0.14" x="0.50" y="0.50" z="0.16"/>
     <visual>
@@ -49,6 +50,11 @@
       <material name="base_link_mat"><color rgba="1 1 1 1"/></material>
     </visual>
   </link>
+  <!-- fixed 关节在 SDF 中会合并到 base_link，这里同样设置低摩擦确保四轮球形碰撞体低阻滑动 -->
+  <gazebo reference="base_link">
+    <mu1>${wheel_mu}</mu1>
+    <mu2>${wheel_mu}</mu2>
+  </gazebo>
   <!-- ===== 云台（折叠机构）：0 为大 yaw，1/3 为两根平行水平轴 ===== -->
   <link name="0_Link">
     <xacro:box_body m="${gimbal0_mass}" xyz="0.03 0.03 0.118" x="0.42" y="0.42" z="0.183"/>
@@ -118,7 +124,7 @@
     <axis xyz="0 0 1"/>
     <limit lower="${-pi}" upper="${pi}" effort="50" velocity="5"/>
   </joint>
-  <!-- ===== 轮子：被动转动，仅视觉和支撑 ===== -->
+  <!-- ===== 四轮：fixed 挂在 base_link 下，在 /tf_static 中暴露完整四轮 TF，且不占 joint_states ===== -->
   <link name="L1_Link">
     <xacro:wheel_body xyz="0 0 -0.025"/>
     <visual>
@@ -131,12 +137,10 @@
     <mu1>${wheel_mu}</mu1>
     <mu2>${wheel_mu}</mu2>
   </gazebo>
-  <joint name="L1_JOINT" type="continuous">
+  <joint name="L1_JOINT" type="fixed">
     <origin xyz="-0.16707 0.16896 0.09735" rpy="2.3562 -1.5708 0"/>
     <parent link="base_link"/>
     <child link="L1_Link"/>
-    <axis xyz="0 0 -1"/>
-    <limit effort="10" velocity="100"/>
   </joint>
   <link name="L2_Link">
     <xacro:wheel_body xyz="0 0.025 0"/>
@@ -150,12 +154,10 @@
     <mu1>${wheel_mu}</mu1>
     <mu2>${wheel_mu}</mu2>
   </gazebo>
-  <joint name="L2_JOINT" type="continuous">
+  <joint name="L2_JOINT" type="fixed">
     <origin xyz="0.16739 0.16896 0.09735" rpy="0.7854 1.5708 0"/>
     <parent link="base_link"/>
     <child link="L2_Link"/>
-    <axis xyz="0 1 0"/>
-    <limit effort="10" velocity="100"/>
   </joint>
   <link name="L3_Link">
     <xacro:wheel_body xyz="0 0 0.025"/>
@@ -169,15 +171,13 @@
     <mu1>${wheel_mu}</mu1>
     <mu2>${wheel_mu}</mu2>
   </gazebo>
-  <joint name="L3_JOINT" type="continuous">
+  <joint name="L3_JOINT" type="fixed">
     <origin xyz="0.16739 -0.1655 0.09735" rpy="0.7854 1.5708 0"/>
     <parent link="base_link"/>
     <child link="L3_Link"/>
-    <axis xyz="0 0 1"/>
-    <limit effort="10" velocity="100"/>
   </joint>
   <link name="L4_Link">
-    <xacro:wheel_body xyz="0 0.025 0"/>
+    <xacro:wheel_body xyz="0 0 0.025"/>
     <visual>
       <origin xyz="0 0 0" rpy="-1.57 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/L4_Link.STL"/></geometry>
@@ -188,12 +188,10 @@
     <mu1>${wheel_mu}</mu1>
     <mu2>${wheel_mu}</mu2>
   </gazebo>
-  <joint name="L4_JOINT" type="continuous">
+  <joint name="L4_JOINT" type="fixed">
     <origin xyz="-0.167068721301789 -0.165496637547365 0.0973500000000011" rpy="2.35619449019234 -1.5707963267949 0"/>
     <parent link="base_link"/>
     <child link="L4_Link"/>
-    <axis xyz="0 1 0"/>
-    <limit effort="10" velocity="100"/>
   </joint>
 </robot>
 

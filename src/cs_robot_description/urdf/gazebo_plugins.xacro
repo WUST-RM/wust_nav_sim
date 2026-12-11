@@ -1,41 +1,20 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- gz_ros2_control plugin (Ignition Gazebo) -->
-  <gazebo>
-    <plugin filename="libgz_ros2_control-system.so"
-            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>$(find cs_robot_description)/config/controller.yaml</parameters>
-      <!-- 指定从 /rm92 namespace 下的 robot_state_publisher 读取 robot_description，
-           避免与同机其他项目的 robot_state_publisher 冲突 -->
-      <robot_param_node>/rm92/robot_state_publisher</robot_param_node>
-    </plugin>
-  </gazebo>
-
-  <!-- Ground Truth Odometry via ros_gz_bridge (publish /odom/ground_truth) -->
-  <gazebo>
-    <plugin filename="libignition-gazebo-odometry-publisher-system.so"
-            name="ignition::gazebo::systems::OdometryPublisher">
-      <odom_frame>world</odom_frame>
-      <robot_base_frame>base_link</robot_base_frame>
-      <odom_publish_frequency>50</odom_publish_frequency>
-      <odom_topic>odom/ground_truth</odom_topic>
-    </plugin>
-  </gazebo>
-
-  <!-- 全向底盘：cs_gz_plugins/ChassisDrive，订阅 Ignition 话题 <model_name>/cmd_vel（车体系 vx vy wz），
-       直接设置车体速度（平面内取指令，法向和翻滚交给物理），发布 <model_name>/odometry。
-       下面的参数默认全是 0 = 理想跟踪；实车标定后填真实值。 -->
+  <!-- 全向底盘：cs_gz_plugins/ChassisDrive
+       直接订阅 /cmd_vel，且通过 yaw_joint=0_joint 让 vx/vy 始终沿大 Yaw 朝向移动 -->
   <xacro:property name="chassis_max_linear_vel"  value="0.0"/>  <!-- m/s，0 = 不限 -->
   <xacro:property name="chassis_max_angular_vel" value="0.0"/>  <!-- rad/s -->
-  <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，0 = 不限。不限时速度一步跳变，IMU 会出现上百 g 的尖峰，LIO 直接发散 -->
-  <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2，0 = 不限 -->
+  <xacro:property name="chassis_max_linear_acc"  value="4.0"/>  <!-- m/s^2，防止速度瞬变导致 IMU 尖峰 -->
+  <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2 -->
   <xacro:property name="chassis_time_constant"   value="0.0"/>  <!-- s，一阶响应 -->
-  <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车，0 = 一直保持 -->
-  <xacro:property name="chassis_max_tilt"        value="0.5"/>  <!-- rad，倾斜超过它就自动摆正（防侧翻） -->
+  <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车 -->
+  <xacro:property name="chassis_max_tilt"        value="0.5"/>  <!-- rad，防侧翻阈值 -->
   <gazebo>
     <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
       <chassis_link>base_link</chassis_link>
+      <yaw_joint>0_joint</yaw_joint>
+      <topic>/cmd_vel</topic>
       <max_linear_vel>${chassis_max_linear_vel}</max_linear_vel>
       <max_angular_vel>${chassis_max_angular_vel}</max_angular_vel>
       <max_linear_acc>${chassis_max_linear_acc}</max_linear_acc>
@@ -44,18 +23,34 @@
       <cmd_timeout>${chassis_cmd_timeout}</cmd_timeout>
       <keep_upright>true</keep_upright>
       <max_tilt>${chassis_max_tilt}</max_tilt>
-      <odom_publish_frequency>50</odom_publish_frequency>
+      <odom_publish_frequency>0</odom_publish_frequency>
     </plugin>
   </gazebo>
-  <!-- Mid-360 IMU：按刚体运动学算（cs_gz_plugins/KinematicImu），发布 <model>/kinematic_imu。
-       Gazebo 自带 imu 传感器在 ChassisDrive 直接设速度时，加速度和车的实际运动对不上，LIO 会跑飞。
-       雷达已固定在大 yaw（gimbal_yaw_link，URDF->SDF 合并进 0_Link），IMU 必须同挂 0_Link 以与点云刚体同步。 -->
+
+  <!-- 原生云台大 Yaw + 折叠控制插件：直接消费 /gimbal_yaw 与 /fold，发布 /joint_states，
+       彻底替代 gz_ros2_control，消灭多余 *_controller/* 话题 -->
+  <gazebo>
+    <plugin filename="GimbalDrive" name="cs_gz_plugins::GimbalDrive">
+      <yaw_topic>/gimbal_yaw</yaw_topic>
+      <fold_topic>/fold</fold_topic>
+      <joint_state_topic>/joint_states</joint_state_topic>
+      <yaw_kp>15.0</yaw_kp>
+      <yaw_max_vel>8.0</yaw_max_vel>
+      <fold_kp>15.0</fold_kp>
+      <fold_max_vel>1.5</fold_max_vel>
+      <joint_state_publish_frequency>100</joint_state_publish_frequency>
+    </plugin>
+  </gazebo>
+
+  <!-- Mid-360 运动学 IMU：挂载在 0_Link 上与点云刚体同步，发往 /_sim/imu_raw 再由 sim_livox 转为 /livox/imu -->
   <gazebo>
     <plugin filename="KinematicImu" name="cs_gz_plugins::KinematicImu">
       <link>0_Link</link>
       <imu_pose>${mid360_in_0link_xyz} ${mid360_in_0link_rpy}</imu_pose>
-      <frame_id>imu_frame</frame_id>
+      <topic>/_sim/imu_raw</topic>
+      <frame_id>livox_frame</frame_id>
       <update_rate>200</update_rate>
     </plugin>
   </gazebo>
+
 </robot>

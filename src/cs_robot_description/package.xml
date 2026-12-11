@@ -3,9 +3,9 @@
   <name>cs_robot_description</name>
   <version>1.1.0</version>
   <description>
-    独立自包含的 RM_9.2 哨兵仿真包：URDF/Xacro、RMUL/RMUC 场地与 17mm 弹丸模型、
-    内置 Ignition Gazebo 插件（ChassisDrive / KinematicImu / ProjectileShooter）、
-    sim_livox、sim_mcu_node 模拟下位机及一键仿真/键盘遥控启动入口。
+    独立自包含的 RM_9.2 哨兵纯仿真包：URDF/Xacro、RMUL/RMUC 场地模型、
+    内置 Ignition Gazebo 插件（ChassisDrive / GimbalDrive / KinematicImu）、
+    sim_livox 及一键仿真/键盘遥控启动入口。
   </description>
   <maintainer email="maintainer@example.com">lsy</maintainer>
   <license>BSD</license>
@@ -13,22 +13,18 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
 
   <depend>rclcpp</depend>
-  <depend>cs_sim_interfaces</depend>
-  <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
-  <depend>geometry_msgs</depend>
-  <depend>nav_msgs</depend>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
-  <exec_depend>controller_manager</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
-  <exec_depend>tf2_ros</exec_depend>
   <exec_depend>xacro</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
 

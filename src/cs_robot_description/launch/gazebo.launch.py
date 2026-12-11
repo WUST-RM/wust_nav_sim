@@ -44,7 +44,7 @@ def _build_actions(context):
                 f"找不到世界文件 '{world_name}.sdf'（目录：{worlds_dir}）。可用世界：{', '.join(available)}"
             )
 
-    # 模型与网格资源路径：全部内置于 cs_robot_description（含场地模型与 rm_projectile_17mm）
+    # 模型与网格资源路径：全部内置于 cs_robot_description
     pkg_share_parent = os.path.dirname(pkg_share)
     world_models = os.path.join(pkg_share, 'world', 'models')
     local_models = os.path.join(pkg_share, 'models')
@@ -74,9 +74,8 @@ def _build_actions(context):
         value=ign_partition,
     )
 
-    # 插件路径：内置 ChassisDrive / KinematicImu / ProjectileShooter 在 <pkg_prefix>/lib，
-    # gz_ros2_control-system.so 在 /opt/ros/humble/lib
-    plugin_dirs = [os.path.join(pkg_prefix, 'lib'), '/opt/ros/humble/lib']
+    # 插件路径：内置 ChassisDrive / GimbalDrive / KinematicImu 在 <pkg_prefix>/lib
+    plugin_dirs = [os.path.join(pkg_prefix, 'lib')]
     existing_plugins = os.environ.get('IGN_GAZEBO_SYSTEM_PLUGIN_PATH', '')
     if existing_plugins:
         plugin_dirs.append(existing_plugins)

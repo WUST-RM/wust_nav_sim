@@ -35,6 +35,7 @@
 #include <ignition/gazebo/Util.hh>
 #include <ignition/gazebo/components/AngularVelocity.hh>
 #include <ignition/gazebo/components/AngularVelocityCmd.hh>
+#include <ignition/gazebo/components/JointPosition.hh>
 #include <ignition/gazebo/components/LinearVelocity.hh>
 #include <ignition/gazebo/components/LinearVelocityCmd.hh>
 #include <ignition/gazebo/components/Pose.hh>
@@ -83,12 +84,22 @@ public:
     const double odomHz = _sdf->Get<double>("odom_publish_frequency", 50.0).first;
     odomPeriod_ = odomHz > 0 ? 1.0 / odomHz : 0.0;
 
-    const auto cmdTopic = _sdf->Get<std::string>("topic", name + "/cmd_vel").first;
-    const auto odomTopic = _sdf->Get<std::string>("odom_topic", name + "/odometry").first;
+    const auto cmdTopic = _sdf->Get<std::string>("topic", "/cmd_vel").first;
+    const auto odomTopic = _sdf->Get<std::string>("odom_topic", "").first;
+    const auto yawJointName = _sdf->Get<std::string>("yaw_joint", "").first;
+    if (!yawJointName.empty()) {
+      yawJoint_ = model_.JointByName(_ecm, yawJointName);
+      if (yawJoint_ != kNullEntity && !_ecm.Component<components::JointPosition>(yawJoint_)) {
+        _ecm.CreateComponent(yawJoint_, components::JointPosition());
+      }
+    }
     node_.Subscribe(cmdTopic, &ChassisDrive::OnCmd, this);
-    odomPub_ = node_.Advertise<msgs::Odometry>(odomTopic);
-    odomFrame_ = name + "/odom";
-    childFrame_ = name + "/" + common::replaceAll(linkName, "::", "/");
+    if (!odomTopic.empty() && odomHz > 0) {
+      odomPub_ = node_.Advertise<msgs::Odometry>(odomTopic);
+      publishOdom_ = true;
+    }
+    odomFrame_ = _sdf->Get<std::string>("odom_frame", "odom").first;
+    childFrame_ = _sdf->Get<std::string>("child_frame", common::replaceAll(linkName, "::", "/")).first;
 
     // 物理系统只给已存在的组件填值，这里先创建
     if (!_ecm.Component<components::WorldPose>(link_))
@@ -133,7 +144,14 @@ public:
     const auto rotLink = poseC->Data().Rot();
     math::Vector3d fwd = rotLink.RotateVector(math::Vector3d::UnitX);
     if (std::hypot(fwd.X(), fwd.Y()) < 1e-3) fwd = -rotLink.RotateVector(math::Vector3d::UnitZ);  // 车头朝天时退而用车底朝向
-    const double heading = std::atan2(fwd.Y(), fwd.X());
+    double heading = std::atan2(fwd.Y(), fwd.X());
+    // 若配置了大 Yaw 关节（如 0_joint），则 cmd_vel 的 vx/vy 自动按大 Yaw 朝向移动
+    if (yawJoint_ != kNullEntity) {
+      const auto * jp = _ecm.Component<components::JointPosition>(yawJoint_);
+      if (jp && !jp->Data().empty()) {
+        heading += jp->Data()[0];
+      }
+    }
     const double ch = std::cos(heading), sh = std::sin(heading);
 
     // 4. 从“实测速度”出发做一阶响应和限加速度。被墙/台阶挡住时实测速度≈0，
@@ -188,7 +206,7 @@ public:
 
   void PostUpdate(const UpdateInfo & _info, const EntityComponentManager & _ecm) override
   {
-    if (!ok_ || _info.paused) return;
+    if (!ok_ || !publishOdom_ || _info.paused) return;
     const double now = std::chrono::duration<double>(_info.simTime).count();
     if (odomPeriod_ > 0 && now - lastOdomTime_ < odomPeriod_) return;
     const auto * poseC = _ecm.Component<components::WorldPose>(link_);
@@ -247,7 +265,9 @@ private:
 
   Model model_{kNullEntity};
   Entity link_{kNullEntity};
+  Entity yawJoint_{kNullEntity};
   bool ok_{false};
+  bool publishOdom_{false};
 
   double maxLinVel_{0}, maxAngVel_{0}, maxLinAcc_{0}, maxAngAcc_{0};
   double tau_{0}, cmdTimeout_{0.5}, odomPeriod_{0.02};

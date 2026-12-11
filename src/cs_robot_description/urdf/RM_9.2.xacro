@@ -8,19 +8,10 @@
   <!-- Include robot base and links -->
   <xacro:include filename="$(find cs_robot_description)/urdf/robot_base.xacro" />
 
-  <!-- Include LiDAR sensor -->
+  <!-- Include Mid-360 LiDAR sensor (flattened to single livox_frame) -->
   <xacro:include filename="$(find cs_robot_description)/urdf/lidar.xacro" />
 
-  <!-- Include IMU sensor -->
-  <xacro:include filename="$(find cs_robot_description)/urdf/imu.xacro" />
-
-  <!-- Include Gimbal Camera, Gimbal IMU and 17mm Projectile Shooter -->
-  <xacro:include filename="$(find cs_robot_description)/urdf/camera_gun.xacro" />
-
-  <!-- Include ros2_control configuration -->
-  <xacro:include filename="$(find cs_robot_description)/urdf/ros2_control.xacro" />
-
-  <!-- Include Gazebo plugins -->
+  <!-- Include Gazebo plugins (ChassisDrive + GimbalDrive + KinematicImu) -->
   <xacro:include filename="$(find cs_robot_description)/urdf/gazebo_plugins.xacro" />
 
 </robot>
