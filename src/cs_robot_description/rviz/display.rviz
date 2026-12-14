@@ -1,0 +1,67 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/FocusCamera
+  Global Options:
+    Fixed Frame: gimbal_yaw
+    Background Color: 40; 44; 52
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.1
+      Plane Cell Count: 20
+    - Class: rviz_default_plugins/RobotModel
+      Name: Visual
+      Visual Enabled: true
+      Collision Enabled: false
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/RobotModel
+      Name: Collision
+      Enabled: false
+      Visual Enabled: false
+      Collision Enabled: true
+      Alpha: 0.45
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: false
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.8
+      Pitch: 0.45
+      Yaw: 0.8
+    Saved:
+      - Class: rviz_default_plugins/Orbit
+        Name: Top
+        Distance: 1.8
+        Pitch: 1.5707
+        Yaw: 0
+      - Class: rviz_default_plugins/Orbit
+        Name: Front
+        Distance: 1.8
+        Pitch: 0
+        Yaw: 0
+      - Class: rviz_default_plugins/Orbit
+        Name: Side
+        Distance: 1.8
+        Pitch: 0
+        Yaw: 1.5708
+      - Class: rviz_default_plugins/Orbit
+        Name: Isometric
+        Distance: 1.8
+        Pitch: 0.7854
+        Yaw: 0.7854

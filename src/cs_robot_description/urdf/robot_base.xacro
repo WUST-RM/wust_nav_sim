@@ -27,7 +27,7 @@
   <xacro:property name="wheel_mu_drive" value="1.2"/>  <!-- 主动滚动 -->
 
   <!-- 实心圆柱：平滑碰撞（消除方盒棱角铲坡/自旋）+ 放大惯量（用于底盘与大 Yaw 主体） -->
-  <xacro:macro name="cylinder_body" params="m xyz r l scale:=${body_inertia_scale}">
+  <xacro:macro name="cylinder_body" params="m xyz r l scale:=${body_inertia_scale} collision:=true">
     <inertial>
       <origin xyz="${xyz}" rpy="0 0 0"/>
       <mass value="${m}"/>
@@ -35,9 +35,18 @@
                iyy="${scale*m*(3*r*r+l*l)/12}" iyz="0"
                izz="${scale*m*r*r/2}"/>
     </inertial>
+    <xacro:if value="${collision}">
+      <collision>
+        <origin xyz="${xyz}" rpy="0 0 0"/>
+        <geometry><cylinder radius="${r}" length="${l}"/></geometry>
+      </collision>
+    </xacro:if>
+  </xacro:macro>
+
+  <xacro:macro name="chassis_corner" params="x y">
     <collision>
-      <origin xyz="${xyz}" rpy="0 0 0"/>
-      <geometry><cylinder radius="${r}" length="${l}"/></geometry>
+      <origin xyz="${x} ${y} 0.081"/>
+      <geometry><cylinder radius="0.090" length="0.080"/></geometry>
     </collision>
   </xacro:macro>
 
@@ -109,10 +118,22 @@
 
   <!-- ===== 下部底盘 chassis 挂在 gimbal_yaw 下 =====
        原点位于底盘几何中心 / 原 yaw 电机底座高度（CAD z=0.049 m，四轮严格对称 ±0.16723 m）
-       压扁圆柱碰撞体 (l=0.080, z=0.081)：顶高 14.87cm，底面离地 6.87cm 防托底/铲坡，无棱角自旋
+       圆角矩形碰撞体 (l=0.080, z=0.081)：顶高 14.87cm，底面离地 6.87cm
        axis=(0,0,-1)：关节角 q > 0 表示大 Yaw (gimbal_yaw) 相对底盘逆时针(向左)转 +q rad -->
   <link name="chassis">
-    <xacro:cylinder_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.081" r="0.25" l="0.080"/>
+    <xacro:cylinder_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.081" r="0.25" l="0.080" collision="false"/>
+    <collision>
+      <origin xyz="0 0 0.081"/>
+      <geometry><box size="0.580 0.400 0.080"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0 0.081"/>
+      <geometry><box size="0.400 0.580 0.080"/></geometry>
+    </collision>
+    <xacro:chassis_corner x="0.2" y="0.2"/>
+    <xacro:chassis_corner x="0.2" y="-0.2"/>
+    <xacro:chassis_corner x="-0.2" y="0.2"/>
+    <xacro:chassis_corner x="-0.2" y="-0.2"/>
     <visual>
       <origin xyz="-0.00016203 -0.0017341 -0.049" rpy="0 0 0"/>
       <geometry><mesh filename="package://cs_robot_description/meshes/base_link.STL"/></geometry>
@@ -177,8 +198,8 @@
   <link name="3_Link">
     <xacro:box_inertial m="${gimbal3_mass}" xyz="0.004 -0.091 0.048" x="0.057" y="0.288" z="0.168"/>
     <collision>
-      <origin xyz="-0.015 -0.020 0.048" rpy="0 0 0"/>
-      <geometry><box size="0.036 0.140 0.130"/></geometry>
+      <origin xyz="-0.015 -0.100 0.048" rpy="0 0 0"/>
+      <geometry><box size="0.036 0.240 0.130"/></geometry>
     </collision>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>
