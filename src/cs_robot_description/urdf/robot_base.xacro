@@ -123,7 +123,7 @@
   <link name="chassis">
     <xacro:cylinder_body m="${chassis_mass}" xyz="-0.00016203 -0.0017341 0.081" r="0.25" l="0.080" collision="false"/>
     <collision>
-      <origin xyz="0 0 0.081"/>
+      <origin xyz="0 0 0.07"/>
       <geometry><box size="0.580 0.400 0.080"/></geometry>
     </collision>
     <collision>
