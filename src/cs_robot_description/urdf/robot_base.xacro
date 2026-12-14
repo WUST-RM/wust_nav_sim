@@ -20,7 +20,11 @@
   <xacro:property name="gimbal_yaw_zero" value="2.7116"/>
   <xacro:property name="wheel_radius" value="0.076"/>
   <xacro:property name="body_mu"      value="0.02"/>   <!-- 机身/云台外壳极低摩擦，防蹭墙吸壁/托底卡滞 -->
-  <xacro:property name="wheel_mu"     value="0.25"/>   <!-- 万向滚球轮摩擦：配合 X/Y 双轴自由滚动，遇地面凸起/斜坡直接滚过不卡死 -->
+  <xacro:property name="wheel_offset" value="0.18491"/> <!-- 球心到 chassis 两轴的距离，m -->
+  <xacro:property name="wheel_max_torque" value="9.0"/> <!-- 每轮输出轴 N·m -->
+  <xacro:property name="wheel_max_speed" value="80.0"/> <!-- rad/s -->
+  <xacro:property name="wheel_mu_axial" value="0.005"/> <!-- 被动侧滑 -->
+  <xacro:property name="wheel_mu_drive" value="1.2"/>  <!-- 主动滚动 -->
 
   <!-- 实心圆柱：平滑碰撞（消除方盒棱角铲坡/自旋）+ 放大惯量（用于底盘与大 Yaw 主体） -->
   <xacro:macro name="cylinder_body" params="m xyz r l scale:=${body_inertia_scale}">
@@ -48,45 +52,43 @@
     </inertial>
   </xacro:macro>
 
-  <!-- 万向滚球轮宏：在 chassis 上以两根正交连续轴 (X + Y) 构成万向十字轴，球体可沿任意水平方向自由滚动；
-       同时保留独立的固定 L*_Link 外观网格，既保证地面凸起/斜坡无阻力滚过，又不让视觉麦轮歪斜翻转。 -->
-  <xacro:macro name="omni_wheel_ball" params="prefix cx cy cz">
-    <link name="${prefix}_univ_link">
-      <inertial>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
-        <mass value="0.2"/>
-        <inertia ixx="0.005" ixy="0" ixz="0" iyy="0.005" iyz="0" izz="0.005"/>
-      </inertial>
-    </link>
-    <joint name="${prefix}_univ_x_joint" type="continuous">
-      <origin xyz="${cx} ${cy} ${cz}" rpy="0 0 0"/>
+  <!-- 局部 +X 从底盘中心指向球心，绕 -X 正转时沿局部 +Y 行驶。
+       fdir1 与轮轴平行，随轮子转动也不会改变方向。横向用低摩擦等效自由滚子。 -->
+  <xacro:macro name="omni_wheel" params="prefix sx sy mesh_rpy">
+    <joint name="${prefix}_JOINT" type="continuous">
+      <origin xyz="${sx*wheel_offset} ${sy*wheel_offset} 0.04835" rpy="0 0 ${atan2(sy,sx)}"/>
       <parent link="chassis"/>
-      <child link="${prefix}_univ_link"/>
-      <axis xyz="1 0 0"/>
-      <dynamics damping="0.005" friction="0.0"/>
+      <child link="${prefix}_Link"/>
+      <axis xyz="-1 0 0"/>
+      <limit effort="${wheel_max_torque}" velocity="${wheel_max_speed}"/>
+      <dynamics damping="0.005" friction="0"/>
     </joint>
-    <link name="${prefix}_ball">
+    <link name="${prefix}_Link">
       <inertial>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
         <mass value="${wheel_mass}"/>
         <inertia ixx="0.008" ixy="0" ixz="0" iyy="0.008" iyz="0" izz="0.008"/>
       </inertial>
       <collision>
-        <origin xyz="0 0 0" rpy="0 0 0"/>
         <geometry><sphere radius="${wheel_radius}"/></geometry>
       </collision>
+      <visual>
+        <!-- STL 原点在球心内侧 25 mm -->
+        <origin xyz="-0.025 0 0" rpy="${mesh_rpy}"/>
+        <geometry><mesh filename="package://cs_robot_description/meshes/${prefix}_Link.STL"/></geometry>
+        <material name="${prefix}_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
+      </visual>
+      <!-- 外侧单根黄色半径线，与轮子同一 link，无独立质量和碰撞 -->
+      <visual name="${prefix}_stripe">
+        <origin xyz="0.033 0 0.042"/>
+        <geometry><box size="0.004 0.014 0.056"/></geometry>
+        <material name="${prefix}_yellow"><color rgba="1 0.85 0 1"/></material>
+      </visual>
     </link>
-    <gazebo reference="${prefix}_ball">
-      <mu1>${wheel_mu}</mu1>
-      <mu2>${wheel_mu}</mu2>
+    <gazebo reference="${prefix}_Link">
+      <fdir1>1 0 0</fdir1>
+      <mu1>${wheel_mu_axial}</mu1>
+      <mu2>${wheel_mu_drive}</mu2>
     </gazebo>
-    <joint name="${prefix}_univ_y_joint" type="continuous">
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <parent link="${prefix}_univ_link"/>
-      <child link="${prefix}_ball"/>
-      <axis xyz="0 1 0"/>
-      <dynamics damping="0.005" friction="0.0"/>
-    </joint>
   </xacro:macro>
 
   <!-- ===== 唯一根坐标系 gimbal_yaw = 大 Yaw（标准 REP-103：+X朝炮管前方, +Y向左, +Z向上） =====
@@ -130,62 +132,11 @@
     <dynamics damping="0.8" friction="0.0"/>
   </joint>
 
-  <!-- ===== 四轮：外观网格 L1~L4_Link 固定保形，底部物理轮采用 X/Y 双轴万向滚球关节自由滚动 ===== -->
-  <link name="L1_Link">
-    <visual>
-      <origin xyz="0 0 0" rpy="3.14 0 0"/>
-      <geometry><mesh filename="package://cs_robot_description/meshes/L1_Link.STL"/></geometry>
-      <material name="L1_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
-    </visual>
-  </link>
-  <joint name="L1_JOINT" type="fixed">
-    <origin xyz="-0.16723203 0.1672259 0.04835" rpy="2.3562 -1.5708 0"/>
-    <parent link="chassis"/>
-    <child link="L1_Link"/>
-  </joint>
-  <xacro:omni_wheel_ball prefix="L1" cx="-0.184910" cy="0.184903" cz="0.048350"/>
-
-  <link name="L2_Link">
-    <visual>
-      <origin xyz="0 0 0" rpy="-1.57 0 0"/>
-      <geometry><mesh filename="package://cs_robot_description/meshes/L2_Link.STL"/></geometry>
-      <material name="L2_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
-    </visual>
-  </link>
-  <joint name="L2_JOINT" type="fixed">
-    <origin xyz="0.16722797 0.1672259 0.04835" rpy="0.7854 1.5708 0"/>
-    <parent link="chassis"/>
-    <child link="L2_Link"/>
-  </joint>
-  <xacro:omni_wheel_ball prefix="L2" cx="0.184906" cy="0.184904" cz="0.048350"/>
-
-  <link name="L3_Link">
-    <visual>
-      <origin xyz="0 0 0" rpy="0 0 0"/>
-      <geometry><mesh filename="package://cs_robot_description/meshes/L3_Link.STL"/></geometry>
-      <material name="L3_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
-    </visual>
-  </link>
-  <joint name="L3_JOINT" type="fixed">
-    <origin xyz="0.16722797 -0.1672341 0.04835" rpy="0.7854 1.5708 0"/>
-    <parent link="chassis"/>
-    <child link="L3_Link"/>
-  </joint>
-  <xacro:omni_wheel_ball prefix="L3" cx="0.184906" cy="-0.184912" cz="0.048350"/>
-
-  <link name="L4_Link">
-    <visual>
-      <origin xyz="0 0 0" rpy="-1.57 0 0"/>
-      <geometry><mesh filename="package://cs_robot_description/meshes/L4_Link.STL"/></geometry>
-      <material name="L4_Link_mat"><color rgba="0.1 0.1 0.1 1"/></material>
-    </visual>
-  </link>
-  <joint name="L4_JOINT" type="fixed">
-    <origin xyz="-0.16723075 -0.16723074 0.04835" rpy="2.35619449019234 -1.5707963267949 0"/>
-    <parent link="chassis"/>
-    <child link="L4_Link"/>
-  </joint>
-  <xacro:omni_wheel_ball prefix="L4" cx="-0.184908" cy="-0.184908" cz="0.048350"/>
+  <!-- 左后、左前、右前、右后。保留 CAD 网格在关节零位的朝向。 -->
+  <xacro:omni_wheel prefix="L1" sx="-1" sy="1"  mesh_rpy="${pi} ${-pi/2} 0"/>
+  <xacro:omni_wheel prefix="L2" sx="1"  sy="1"  mesh_rpy="0 ${pi/2} 0"/>
+  <xacro:omni_wheel prefix="L3" sx="1"  sy="-1" mesh_rpy="0 ${pi/2} 0"/>
+  <xacro:omni_wheel prefix="L4" sx="-1" sy="-1" mesh_rpy="${pi} ${-pi/2} 0"/>
 
   <!-- ===== 云台折叠机构（1/2/3_Link 挂在大 Yaw gimbal_yaw 上） =====
        1_Link / 2_Link 为内部轻质折叠连杆，仅保留惯量去碰撞，避免串联轻连杆卡墙弹飞；

@@ -85,22 +85,16 @@ public:
       _ecm.SetComponentData<components::JointPositionReset>(joints_[i], {initPos[i]});
     }
 
-    // 被动万向轮关节：若 URDF 存在则一并上报 /joint_states，确保 robot_state_publisher TF 树完整无缺省
-    const std::array<std::string, 8> passiveCandidates = {
-      "L1_univ_x_joint", "L1_univ_y_joint",
-      "L2_univ_x_joint", "L2_univ_y_joint",
-      "L3_univ_x_joint", "L3_univ_y_joint",
-      "L4_univ_x_joint", "L4_univ_y_joint"
-    };
-    for (const auto & name : passiveCandidates) {
+    // 轮子由 ChassisDrive 控制，这里仅合并实测状态，供 TF 和可视化使用。
+    for (const auto * name : {"L1_JOINT", "L2_JOINT", "L3_JOINT", "L4_JOINT"}) {
       const Entity e = model_.JointByName(_ecm, name);
       if (e != kNullEntity) {
         if (!_ecm.Component<components::JointPosition>(e))
           _ecm.CreateComponent(e, components::JointPosition());
         if (!_ecm.Component<components::JointVelocity>(e))
           _ecm.CreateComponent(e, components::JointVelocity());
-        passiveJointNames_.push_back(name);
-        passiveJoints_.push_back(e);
+        wheelJointNames_.push_back(name);
+        wheelJoints_.push_back(e);
       }
     }
 
@@ -207,11 +201,11 @@ public:
       j->mutable_axis1()->set_position(readPos(_ecm, joints_[i]));
       j->mutable_axis1()->set_velocity(readVel(_ecm, joints_[i]));
     }
-    for (size_t i = 0; i < passiveJoints_.size(); ++i) {
+    for (size_t i = 0; i < wheelJoints_.size(); ++i) {
       auto * j = msg.add_joint();
-      j->set_name(passiveJointNames_[i]);
-      j->mutable_axis1()->set_position(readPos(_ecm, passiveJoints_[i]));
-      j->mutable_axis1()->set_velocity(readVel(_ecm, passiveJoints_[i]));
+      j->set_name(wheelJointNames_[i]);
+      j->mutable_axis1()->set_position(readPos(_ecm, wheelJoints_[i]));
+      j->mutable_axis1()->set_velocity(readVel(_ecm, wheelJoints_[i]));
     }
 
     jsPub_.Publish(msg);
@@ -262,8 +256,8 @@ private:
   Model model_{kNullEntity};
   std::array<Entity, 4> joints_{kNullEntity, kNullEntity, kNullEntity, kNullEntity};
   std::array<std::string, 4> jointNames_;
-  std::vector<Entity> passiveJoints_;
-  std::vector<std::string> passiveJointNames_;
+  std::vector<Entity> wheelJoints_;
+  std::vector<std::string> wheelJointNames_;
   std::array<double, 3> unfoldPos_{1.0, 0.0, -1.0};
   std::array<double, 3> foldPos_{0.0, 0.0, 0.0};
   bool ok_{false};

@@ -87,7 +87,7 @@ def _build_actions(context):
         output='screen',
     )
 
-    # 极简直通桥接：控制(/cmd_vel, /fold) + 关节状态(/joint_states) + 隐藏原始传感(/_sim/*)
+    # 极简直通桥接：控制(/cmd_vel, /fold) + 轮控与关节状态(/wheel_commands, /joint_states) + 隐藏原始传感(/_sim/*)
     sensor_bridge = Node(
         package='ros_gz_bridge',
         executable='parameter_bridge',
@@ -95,6 +95,7 @@ def _build_actions(context):
         arguments=[
             '/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist',
             '/fold@std_msgs/msg/Bool]ignition.msgs.Boolean',
+            '/wheel_commands@sensor_msgs/msg/JointState[ignition.msgs.Model',
             '/joint_states@sensor_msgs/msg/JointState[ignition.msgs.Model',
             '/_sim/lidar/points@sensor_msgs/msg/PointCloud2[ignition.msgs.PointCloudPacked',
             '/_sim/imu_raw@sensor_msgs/msg/Imu[ignition.msgs.IMU',

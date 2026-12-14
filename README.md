@@ -104,9 +104,25 @@ ros2 launch cs_robot_description teleop.launch.py
 | `j` / `l` | 大 Yaw 持续左转 / 右转（`/cmd_vel.angular.y`） |
 | `k` | 大 Yaw 停转并走最短路径回零对齐车头（`/cmd_vel.angular.x=1`） |
 | `f` | 云台折叠 / 展开（`/fold`） |
-| `Space` / `x` | 全部急停（原地定住，不回零） |
+| `Space` / `x` | 速度指令清零，底盘制动停车 |
 | `+` / `-` | 调节线速度 |
 | `[` / `]` | 调节角速度 |
+
+### 4. 观察球轮驱动
+
+每个轮子只有一根电机轴，正反转均由轮速闭环输出力矩。半径 76 mm 的球体承担轮地碰撞，沿轮轴方向低摩擦侧滑，垂直于轮轴的滚动方向提供牵引。轮外侧的黄色短线只用于观察转动，不参与碰撞。
+
+在平地上按 `x` 停车，按 `k` 对齐车头后再测试。按键会保持各自的速度指令，每组之间按 `x` 清零。下表按 L1 左后、L2 左前、L3 右前、L4 右后排列。从各轮外侧看，正转为顺时针。
+
+| 按键 | 运动 | L1 | L2 | L3 | L4 |
+| --- | --- | --- | --- | --- | --- |
+| `w` | 前进 | − | − | + | + |
+| `s` | 后退 | + | + | − | − |
+| `a` | 左移 | − | + | + | − |
+| `w` 再按 `a` | 左前斜移 | − | 0 | + | 0 |
+| `q` | 逆时针自转 | + | + | + | + |
+
+在 `urdf/robot_base.xacro` 调整轮径、摩擦、最大转速和力矩，在 `urdf/gazebo_plugins.xacro` 调整轮速 PID。默认微分增益为零，使用 PI 控制。指令中断 0.5 秒后开始减速，实际停车距离取决于车速和地面附着力。
 
 ## 核心 ROS 2 话题接口
 
@@ -114,6 +130,7 @@ ros2 launch cs_robot_description teleop.launch.py
 | --- | --- | --- | --- |
 | 传感上行 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | Mid-360 3D 非重复花瓣点云（10 Hz，frame=`livox_frame`，`SensorDataQoS`） |
 | 传感上行 | `/livox/imu` | `sensor_msgs/msg/Imu` | 200 Hz 刚体运动学 IMU（加速度单位 `g`，frame=`livox_frame`） |
+| 轮控观测 | `/wheel_commands` | `sensor_msgs/msg/JointState` | `velocity` 为目标角速度（rad/s），`effort` 为指令力矩（N·m）。按关节名 L1_JOINT 到 L4_JOINT 与 `/joint_states` 实测角速度对照 |
 | 坐标与关节 | `/tf` / `/tf_static` / `/joint_states` | 标准 TF / `JointState` | 根为 `gimbal_yaw`（大 Yaw）的单一完整 TF 树，下挂 `chassis`（及 `L1~L4_Link` 四轮）、`livox_frame` 与折叠连杆 |
 | 控制下行 | `/cmd_vel` | `geometry_msgs/msg/Twist` | `linear.x/y` 大 Yaw 朝向平移，`angular.z` 底盘角速度，`angular.y` 大 Yaw 角速度，`angular.x!=0` 触发大 Yaw 最短路径回零 |
 | 控制下行 | `/fold` | `std_msgs/msg/Bool` | 云台折叠 (`true`) / 展开 (`false`) |

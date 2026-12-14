@@ -1,8 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- 原生云台大 Yaw (chassis_joint) + 折叠控制插件（先于 ChassisDrive 执行 PreUpdate，
-       确保 ChassisDrive 读取当步 chassis_joint 角速度指令实现底盘/大 Yaw 精确解耦） -->
+  <!-- 大 Yaw 与折叠关节控制，统一发布关节状态 -->
   <gazebo>
     <plugin filename="GimbalDrive" name="cs_gz_plugins::GimbalDrive">
       <yaw_joint>chassis_joint</yaw_joint>
@@ -19,29 +18,24 @@
     </plugin>
   </gazebo>
 
-  <!-- 全向底盘：cs_gz_plugins/ChassisDrive
-       根节点 gimbal_yaw 即大 Yaw，vx/vy 天然沿大 Yaw 朝向；
-       角速度按 w_gimbal = w_chassis_cmd + dq_chassis_joint 精确解耦底盘与大 Yaw 旋转 -->
-  <xacro:property name="chassis_max_linear_vel"  value="3.5"/>  <!-- m/s，xy 合线速度上限（0 = 不限） -->
-  <xacro:property name="chassis_max_angular_vel" value="10.0"/> <!-- rad/s，底盘自转角速度上限（0 = 不限） -->
-  <xacro:property name="chassis_max_linear_acc"  value="6.0"/>  <!-- m/s^2，兼顾 22° 陡坡爬坡推力(g·sin22°≈3.7)与防止速度瞬变 IMU 尖峰 -->
-  <xacro:property name="chassis_max_angular_acc" value="12.0"/> <!-- rad/s^2 -->
-  <xacro:property name="chassis_time_constant"   value="0.0"/>  <!-- s，一阶响应 -->
-  <xacro:property name="chassis_cmd_timeout"     value="0.5"/>  <!-- s，超时停车 -->
-  <xacro:property name="chassis_max_tilt"        value="0.95"/> <!-- rad (≈54.4°)，仅真侧翻时触发，避开 30°~45° 赛场陡坡误触发 -->
+  <!-- 大 Yaw 系速度指令 -> 底盘系 -> 四个单轴球轮的力矩 -->
   <gazebo>
     <plugin filename="ChassisDrive" name="cs_gz_plugins::ChassisDrive">
       <chassis_link>gimbal_yaw</chassis_link>
       <yaw_joint>chassis_joint</yaw_joint>
       <topic>/cmd_vel</topic>
-      <max_linear_vel>${chassis_max_linear_vel}</max_linear_vel>
-      <max_angular_vel>${chassis_max_angular_vel}</max_angular_vel>
-      <max_linear_acc>${chassis_max_linear_acc}</max_linear_acc>
-      <max_angular_acc>${chassis_max_angular_acc}</max_angular_acc>
-      <time_constant>${chassis_time_constant}</time_constant>
-      <cmd_timeout>${chassis_cmd_timeout}</cmd_timeout>
-      <keep_upright>true</keep_upright>
-      <max_tilt>${chassis_max_tilt}</max_tilt>
+      <max_linear_vel>3.5</max_linear_vel>
+      <max_angular_vel>10.0</max_angular_vel>
+      <max_linear_acc>6.0</max_linear_acc>
+      <max_angular_acc>12.0</max_angular_acc>
+      <cmd_timeout>0.5</cmd_timeout>
+      <wheel_radius>${wheel_radius}</wheel_radius>
+      <wheel_arm>${sqrt(2)*wheel_offset}</wheel_arm>
+      <wheel_max_torque>${wheel_max_torque}</wheel_max_torque>
+      <wheel_max_speed>${wheel_max_speed}</wheel_max_speed>
+      <wheel_kp>6.0</wheel_kp>
+      <wheel_ki>12.0</wheel_ki>
+      <wheel_kd>0.0</wheel_kd>
       <odom_publish_frequency>0</odom_publish_frequency>
     </plugin>
   </gazebo>

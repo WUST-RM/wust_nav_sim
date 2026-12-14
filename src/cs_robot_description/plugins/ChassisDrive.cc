@@ -1,27 +1,6 @@
-// ===========================================================================
-// ChassisDrive：全向底盘速度跟踪插件（Ignition Gazebo Fortress / gz-sim 6）
-//
-// 订阅 <model>/cmd_vel (ignition.msgs.Twist，车体系 vx vy wz)，每个物理步直接
-// 设置模型速度：沿车头水平朝向的 vx、vy 和绕竖直轴的 wz 取指令值，竖直速度和
-// roll/pitch 角速度保留物理引擎算出的值，所以重力、落地、上坡仍由物理决定。
-//
-// 默认参数 = 理想跟踪（发多少跑多少）。实车标定后可以打开下面的限制：
-//   <max_linear_vel>   线速度上限 m/s（xy 合速度）      0 = 不限
-//   <max_angular_vel>  角速度上限 rad/s                 0 = 不限
-//   <max_linear_acc>   线加速度上限 m/s^2（xy 合加速度） 0 = 不限
-//   <max_angular_acc>  角加速度上限 rad/s^2             0 = 不限
-//   <time_constant>    一阶响应时间常数 s               0 = 无延迟
-//   <cmd_timeout>      指令超时 s，超时后目标置零        0 = 一直保持
-//   <keep_upright>     防侧翻，默认 true
-//   <max_tilt>         倾斜超过这个角度（rad，默认 0.5≈29°）开始把车摆正
-//   <upright_gain>     摆正速度 = gain × 倾角（rad/s，上限 4）
-//   <odom_publish_frequency> 里程计发布频率 Hz，默认 50
-// 处理顺序：限速 -> 一阶滤波 -> 限加速度；开了一阶滤波或限加速度时从实测速度出发（被挡住时推力有上限）。
-//
-// 发布 <model>/odometry (ignition.msgs.Odometry)：世界系位姿 + 车体系速度，
-// 格式与 rmoss MecanumDrive2 一致。
-// ===========================================================================
+// 四轮 X 型全向底盘。只向轮关节施加力矩，牵引力由球面接触提供。
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <memory>
@@ -34,15 +13,14 @@
 #include <ignition/gazebo/System.hh>
 #include <ignition/gazebo/Util.hh>
 #include <ignition/gazebo/components/AngularVelocity.hh>
-#include <ignition/gazebo/components/AngularVelocityCmd.hh>
+#include <ignition/gazebo/components/JointForceCmd.hh>
 #include <ignition/gazebo/components/JointPosition.hh>
 #include <ignition/gazebo/components/JointVelocity.hh>
-#include <ignition/gazebo/components/JointVelocityCmd.hh>
 #include <ignition/gazebo/components/LinearVelocity.hh>
-#include <ignition/gazebo/components/LinearVelocityCmd.hh>
 #include <ignition/gazebo/components/Pose.hh>
 #include <ignition/math/Pose3.hh>
 #include <ignition/math/Vector3.hh>
+#include <ignition/msgs/model.pb.h>
 #include <ignition/msgs/odometry.pb.h>
 #include <ignition/msgs/twist.pb.h>
 #include <ignition/plugin/Register.hh>
@@ -67,7 +45,6 @@ public:
       ignerr << "[ChassisDrive] 必须挂在 model 上" << std::endl;
       return;
     }
-    const auto name = model_.Name(_ecm);
     const auto linkName = _sdf->Get<std::string>("chassis_link", "base_link").first;
     link_ = model_.LinkByName(_ecm, linkName);
     if (link_ == kNullEntity) {
@@ -80,24 +57,43 @@ public:
     maxAngAcc_ = _sdf->Get<double>("max_angular_acc", 0.0).first;
     tau_ = _sdf->Get<double>("time_constant", 0.0).first;
     cmdTimeout_ = _sdf->Get<double>("cmd_timeout", 0.5).first;
-    keepUpright_ = _sdf->Get<bool>("keep_upright", true).first;
-    maxTilt_ = _sdf->Get<double>("max_tilt", 0.5).first;
-    uprightGain_ = _sdf->Get<double>("upright_gain", 5.0).first;
+    radius_ = _sdf->Get<double>("wheel_radius", 0.0).first;
+    arm_ = _sdf->Get<double>("wheel_arm", 0.0).first;
+    maxSpeed_ = _sdf->Get<double>("wheel_max_speed", 0.0).first;
+    maxTorque_ = _sdf->Get<double>("wheel_max_torque", 0.0).first;
+    kp_ = _sdf->Get<double>("wheel_kp", 6.0).first;
+    ki_ = _sdf->Get<double>("wheel_ki", 12.0).first;
+    kd_ = _sdf->Get<double>("wheel_kd", 0.0).first;
+    if (!(radius_ > 0 && arm_ > 0 && maxSpeed_ > 0 && maxTorque_ > 0 &&
+          kp_ >= 0 && ki_ >= 0 && kd_ >= 0)) {
+      ignerr << "[ChassisDrive] 轮子几何、限幅或 PID 参数无效" << std::endl;
+      return;
+    }
     const double odomHz = _sdf->Get<double>("odom_publish_frequency", 50.0).first;
     odomPeriod_ = odomHz > 0 ? 1.0 / odomHz : 0.0;
 
     const auto cmdTopic = _sdf->Get<std::string>("topic", "/cmd_vel").first;
     const auto odomTopic = _sdf->Get<std::string>("odom_topic", "").first;
     const auto yawJointName = _sdf->Get<std::string>("yaw_joint", "").first;
-    if (!yawJointName.empty()) {
-      yawJoint_ = model_.JointByName(_ecm, yawJointName);
-      if (yawJoint_ != kNullEntity) {
-        if (!_ecm.Component<components::JointPosition>(yawJoint_))
-          _ecm.CreateComponent(yawJoint_, components::JointPosition());
-        if (!_ecm.Component<components::JointVelocity>(yawJoint_))
-          _ecm.CreateComponent(yawJoint_, components::JointVelocity());
-      }
+    yawJoint_ = model_.JointByName(_ecm, yawJointName);
+    if (yawJoint_ == kNullEntity) {
+      ignerr << "[ChassisDrive] 找不到 " << yawJointName << std::endl;
+      return;
     }
+    if (!_ecm.Component<components::JointPosition>(yawJoint_))
+      _ecm.CreateComponent(yawJoint_, components::JointPosition());
+    for (size_t i = 0; i < wheels_.size(); ++i) {
+      const auto jointName = "L" + std::to_string(i + 1) + "_JOINT";
+      auto & joint = wheels_[i].joint;
+      joint = model_.JointByName(_ecm, jointName);
+      if (joint == kNullEntity) {
+        ignerr << "[ChassisDrive] 找不到 " << jointName << std::endl;
+        return;
+      }
+      if (!_ecm.Component<components::JointVelocity>(joint))
+        _ecm.CreateComponent(joint, components::JointVelocity());
+    }
+    wheelPub_ = node_.Advertise<msgs::Model>("/wheel_commands");
     node_.Subscribe(cmdTopic, &ChassisDrive::OnCmd, this);
     if (!odomTopic.empty() && odomHz > 0) {
       odomPub_ = node_.Advertise<msgs::Odometry>(odomTopic);
@@ -141,99 +137,51 @@ public:
     clampXY(target, maxLinVel_);
     if (maxAngVel_ > 0) target.Z() = std::clamp(target.Z(), -maxAngVel_, maxAngVel_);
 
-    // 3. 读当前位姿和速度，求车头的水平朝向
-    const auto * poseC = _ecm.Component<components::WorldPose>(link_);
-    const auto * linC = _ecm.Component<components::WorldLinearVelocity>(link_);
-    const auto * angC = _ecm.Component<components::WorldAngularVelocity>(link_);
-    if (!poseC || !linC || !angC) return;  // 第一步组件还没填
-    const auto rotLink = poseC->Data().Rot();
-    math::Vector3d fwd = rotLink.RotateVector(math::Vector3d::UnitX);
-    if (std::hypot(fwd.X(), fwd.Y()) < 1e-3) fwd = -rotLink.RotateVector(math::Vector3d::UnitZ);  // 车头朝天时退而用车底朝向
-    const double heading = std::atan2(fwd.Y(), fwd.X());
-    const double ch = std::cos(heading), sh = std::sin(heading);
+    // 只平滑指令。车体的实际加速度由电机力矩、负载和接触决定。
+    auto delta = target - state_;
+    if (tau_ > 0) delta *= std::min(1.0, dt / tau_);
+    clampXY(delta, maxLinAcc_ * dt);
+    if (maxAngAcc_ > 0)
+      delta.Z() = std::clamp(delta.Z(), -maxAngAcc_ * dt, maxAngAcc_ * dt);
+    state_ += delta;
 
-    // gimbal_yaw 为大 Yaw 根节点，chassis_joint (axis=-Z) 满足 w_gimbal - w_chassis = dq_joint，
-    // 因此施加到根节点的角速度 = w_chassis_cmd + dq_joint_cmd，才能让按 J/L 或 K 时底盘稳稳停在原地、只转大 Yaw
-    double dqCmd = 0.0;
-    double dqMeas = 0.0;
-    if (yawJoint_ != kNullEntity) {
-      if (const auto * vc = _ecm.Component<components::JointVelocityCmd>(yawJoint_);
-          vc && !vc->Data().empty()) {
-        dqCmd = vc->Data()[0];
-      }
-      if (const auto * vm = _ecm.Component<components::JointVelocity>(yawJoint_);
-          vm && !vm->Data().empty()) {
-        dqMeas = vm->Data()[0];
-      }
-    }
-
-    // 4. 从“实测速度”出发做一阶响应和限加速度。被墙/台阶挡住时实测速度≈0，
-    //    每步只往前加 a*dt，等效于电机推力有上限；以前从内部积分值出发，挡住了也一直硬推，
-    //    物理引擎每步都把车弹回来，IMU 会出现持续上百 g 的加速度。
-    //    关键保护：只吸收“被阻挡减速”，绝不放大碰撞瞬间产生的反向弹跳或偏心自旋尖峰——
-    //    把实测速度包络限制在 [上一帧指令 state_, 当前目标 target] 范围内，既保留正常加减速平滑性，
-    //    又杜绝撞墙时 az=0 却把瞬时偏心碰撞角速度锁成 10 rad/s 原地狂转。
-    const bool limited = tau_ > 0 || maxLinAcc_ > 0 || maxAngAcc_ > 0;
-    if (limited) {
-      const auto & vw = linC->Data();
-      const math::Vector3d meas(
-        ch * vw.X() + sh * vw.Y(),
-        -sh * vw.X() + ch * vw.Y(),
-        angC->Data().Z() - dqMeas);
-      // 限制在 [min(0, prev, target), max(0, prev, target)] 包络内：
-      // - 撞墙阻挡掉速 (meas→0) 正常吸收，等效限制推力、防 IMU 尖峰；
-      // - 正常加减速平滑跟踪；
-      // - 撞墙瞬时反向弹跳或偏心自旋尖峰 (如 az=0 时 meas.Z=+10 rad/s) 直接截断，绝不放大成原地狂转/飞车。
-      const auto clampEnvelope = [](double v, double prev, double tgt) {
-        return std::clamp(v, std::min({0.0, prev, tgt}), std::max({0.0, prev, tgt}));
-      };
-      state_.X() = clampEnvelope(meas.X(), state_.X(), target.X());
-      state_.Y() = clampEnvelope(meas.Y(), state_.Y(), target.Y());
-      state_.Z() = clampEnvelope(meas.Z(), state_.Z(), target.Z());
-    }
-    math::Vector3d desired = target;
-    if (tau_ > 0) desired = state_ + (target - state_) * std::min(1.0, dt / tau_);
-    math::Vector3d dv = desired - state_;
-    if (maxLinAcc_ > 0) clampXY(dv, maxLinAcc_ * dt);
-    if (maxAngAcc_ > 0) dv.Z() = std::clamp(dv.Z(), -maxAngAcc_ * dt, maxAngAcc_ * dt);
-    state_ += dv;
-
-    // 5. 在“水平航向系”里施加指令：vx/vy 沿大 Yaw (gimbal_yaw) 水平面，wWorld.Z = w_chassis + dq_joint。
-    //    竖直速度与 roll/pitch 角速度做合理物理限幅，防止碰撞瞬时反冲导致起飞或翻滚发散。
-    math::Vector3d vWorld = linC->Data();
-    math::Vector3d wWorld = angC->Data();
-    vWorld.X() = ch * state_.X() - sh * state_.Y();
-    vWorld.Y() = sh * state_.X() + ch * state_.Y();
-    vWorld.Z() = std::clamp(vWorld.Z(), -10.0, 2.0);
-    wWorld.X() = std::clamp(wWorld.X(), -5.0, 5.0);
-    wWorld.Y() = std::clamp(wWorld.Y(), -5.0, 5.0);
-    wWorld.Z() = state_.Z() + dqCmd;
-
-    // 6. 防侧翻：仅在真正逼近侧翻（倾斜超过 max_tilt，默认 0.95 rad≈54°）时介入扶正，
-    //    扶回安全倾角（max_tilt * 0.65，约 35°）即柔和交还物理，避免在 ~30° 陡坡上强掰 2° 水平
-    //    引发“掰起→砸回坡面→再触发”的周期性弹跳起飞。
-    if (keepUpright_) {
-      const math::Vector3d up = rotLink.RotateVector(math::Vector3d::UnitZ);
-      const double tilt = std::acos(std::clamp(up.Z(), -1.0, 1.0));
-      const double releaseTilt = std::max(0.035, maxTilt_ * 0.65);
-      if (tilt > maxTilt_) righting_ = true;
-      if (tilt < releaseTilt) righting_ = false;
-      if (righting_) {
-        math::Vector3d axis = up.Cross(math::Vector3d::UnitZ);  // 把 up 转回 +z 的旋转轴
-        if (axis.Length() < 1e-6) axis = math::Vector3d::UnitX;  // 完全倒扣
-        axis.Normalize();
-        const double rate = std::min(uprightGain_ * std::max(tilt - releaseTilt, 0.05), 3.0);
-        wWorld.X() = axis.X() * rate;
-        wWorld.Y() = axis.Y() * rate;
+    // chassis_joint 轴为 -Z，q 是大 Yaw 相对底盘的朝向。
+    const auto * yaw = _ecm.Component<components::JointPosition>(yawJoint_);
+    if (!yaw || yaw->Data().empty()) return;
+    const double q = yaw->Data()[0];
+    const double c = std::cos(q), s = std::sin(q);
+    const double x = (c * state_.X() - s * state_.Y()) / std::sqrt(2.0);
+    const double y = (s * state_.X() + c * state_.Y()) / std::sqrt(2.0);
+    const double turn = arm_ * state_.Z();
+    // L1 左后、L2 左前、L3 右前、L4 右后。正转的牵引方向均为逆时针切向。
+    const std::array<double, 4> speeds = {
+      -x - y + turn, -x + y + turn, x + y + turn, x - y + turn
+    };
+    double peak = maxSpeed_ * radius_;
+    for (double v : speeds) peak = std::max(peak, std::abs(v));
+    const bool publish = wheelPub_.HasConnections() && now - lastWheelTime_ >= 0.01 - 1e-9;
+    msgs::Model commands;
+    // 同比例限速，避免组合运动饱和时改变方向和曲率。
+    for (size_t i = 0; i < wheels_.size(); ++i) {
+      auto & wheel = wheels_[i];
+      const auto * vel = _ecm.Component<components::JointVelocity>(wheel.joint);
+      if (!vel || vel->Data().empty()) continue;
+      const double goal = speeds[i] * maxSpeed_ / peak;
+      const double torque = wheelTorque(wheel, goal, vel->Data()[0], dt);
+      _ecm.SetComponentData<components::JointForceCmd>(wheel.joint, {torque});
+      if (publish) {
+        auto * joint = commands.add_joint();
+        joint->set_name("L" + std::to_string(i + 1) + "_JOINT");
+        joint->mutable_axis1()->set_velocity(goal);
+        joint->mutable_axis1()->set_force(torque);
       }
     }
-
-    // 7. 速度指令是模型坐标系下的，换算一次（base_link 与模型系不重合时也正确）
-    const auto rotModel = worldPose(model_.Entity(), _ecm).Rot();
-    const auto vCmd = rotModel.RotateVectorReverse(vWorld);
-    const auto wCmd = rotModel.RotateVectorReverse(wWorld);
-    setCmd<components::LinearVelocityCmd>(_ecm, vCmd);
-    setCmd<components::AngularVelocityCmd>(_ecm, wCmd);
+    if (publish && commands.joint_size() == 4) {
+      commands.set_name(model_.Name(_ecm));
+      commands.mutable_header()->mutable_stamp()->CopyFrom(convert<msgs::Time>(_info.simTime));
+      wheelPub_.Publish(commands);
+      lastWheelTime_ = now;
+    }
   }
 
   void PostUpdate(const UpdateInfo & _info, const EntityComponentManager & _ecm) override
@@ -268,6 +216,8 @@ public:
 private:
   void OnCmd(const msgs::Twist & _msg)
   {
+    if (!std::isfinite(_msg.linear().x()) || !std::isfinite(_msg.linear().y()) ||
+        !std::isfinite(_msg.angular().z())) return;
     std::lock_guard<std::mutex> lk(mtx_);
     cmd_.Set(_msg.linear().x(), _msg.linear().y(), _msg.angular().z());
     newCmd_ = true;
@@ -284,16 +234,33 @@ private:
     }
   }
 
-  template <typename Comp>
-  void setCmd(EntityComponentManager & _ecm, const math::Vector3d & v)
+  struct Wheel {
+    Entity joint{kNullEntity};
+    double integral{0.0};
+    double lastSpeed{0.0};
+    double lastGoal{0.0};
+  };
+
+  double wheelTorque(Wheel & wheel, double goal, double measured, double dt) const
   {
-    const auto e = model_.Entity();
-    if (_ecm.Component<Comp>(e)) {
-      _ecm.SetComponentData<Comp>(e, v);
-    } else {
-      _ecm.CreateComponent(e, Comp(v));
-    }
+    // 对实测轮速微分以免目标跳变产生尖峰。饱和时只允许积分向解饱和方向变化。
+    const double error = goal - measured;
+    const double pd = kp_ * error - kd_ * (measured - wheel.lastSpeed) / dt;
+    wheel.lastSpeed = measured;
+    // 变速段主要靠比例项跟踪，避免把加减速时的惯性误差积成停车后的反向力矩。
+    const bool steady = std::abs(goal - wheel.lastGoal) < 1e-6;
+    wheel.lastGoal = goal;
+    const double candidate = std::clamp(wheel.integral + ki_ * error * dt,
+                                        -maxTorque_, maxTorque_);
+    if (steady && (pd + candidate <= maxTorque_ || error < 0) &&
+        (pd + candidate >= -maxTorque_ || error > 0))
+      wheel.integral = candidate;
+    return std::clamp(pd + wheel.integral, -maxTorque_, maxTorque_);
   }
+
+  std::array<Wheel, 4> wheels_;
+  double radius_{}, arm_{}, maxTorque_{}, maxSpeed_{};
+  double kp_{}, ki_{}, kd_{};
 
   Model model_{kNullEntity};
   Entity link_{kNullEntity};
@@ -303,12 +270,9 @@ private:
 
   double maxLinVel_{0}, maxAngVel_{0}, maxLinAcc_{0}, maxAngAcc_{0};
   double tau_{0}, cmdTimeout_{0.5}, odomPeriod_{0.02};
-  bool keepUpright_{true};
-  double maxTilt_{0.5}, uprightGain_{5.0};
-  bool righting_{false};
-
   transport::Node node_;
-  transport::Node::Publisher odomPub_;
+  transport::Node::Publisher odomPub_, wheelPub_;
+  double lastWheelTime_{-1e9};
   std::string odomFrame_, childFrame_;
 
   std::mutex mtx_;
